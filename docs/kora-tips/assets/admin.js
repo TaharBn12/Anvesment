@@ -10,6 +10,10 @@
   const SCRIPT_BASE = (() => { try { return (document.currentScript && document.currentScript.src || location.href).replace(/assets\/[^\/?#]+.*$/, ''); } catch { return ''; } })();
   let BASE_OV = null;
   async function loadBase() {
+    try {
+      const r = await fetch(SCRIPT_BASE + 'api/admin-overrides', { cache: 'no-store' });
+      if (r.ok) { const j = await r.json(); if (j && j.ok) { BASE_OV = { matches: j.matches || {}, settings: j.settings || {}, posts: j.posts || [] }; return; } }
+    } catch {}
     try { const r = await fetch(SCRIPT_BASE + 'data/admin.json', { cache: 'no-store' }); if (r.ok) { const j = await r.json(); if (j && typeof j === 'object') BASE_OV = j; } } catch {}
   }
   function readOV() {
@@ -22,7 +26,25 @@
     out.posts = local.posts != null ? local.posts : (base.posts || []);
     return out;
   }
-  function saveOV(o) { try { localStorage.setItem(OV_KEY, JSON.stringify(o)); } catch {} }
+  function saveOV(o) { try { localStorage.setItem(OV_KEY, JSON.stringify(o)); } catch {} 
+    // Sync to backend (Supabase) if configured and an admin session token is available.
+    try {
+      const token = sessionStorage.getItem('kt_admin_token');
+      const pass = sessionStorage.getItem('kt_admin_pass');
+      if (token || pass) {
+        const payload = {
+          token: token || undefined,
+          password: pass || undefined,
+          settings: o.settings || {},
+          matches: Object.keys(o.matches || {}).map((id) => Object.assign({ match_id: id }, o.matches[id] || {})),
+          posts: o.posts || []
+        };
+        const headers = { 'Content-Type': 'application/json' };
+        if (token) headers['X-Admin-Token'] = token;
+        fetch(SCRIPT_BASE + 'api/admin-overrides', { method: 'POST', headers, body: JSON.stringify(payload) }).catch(() => {});
+      }
+    } catch {}
+  }
   function passOf(ov) { return ov.settings?.pass || 'admin123'; }
   function toast(t) { const el = document.createElement('div'); el.className = 'toast'; el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), 1800); }
   function subs() { try { return JSON.parse(localStorage.getItem(SUBS_KEY) || '[]'); } catch { return []; } }
@@ -33,14 +55,33 @@
     const lv = $('#login-view'), av = $('#app-view');
     const ok = sessionStorage.getItem(SESSION) === '1';
     lv.hidden = ok; av.hidden = !ok;
-    $('#admin-form')?.addEventListener('submit', (e) => {
+    $('#admin-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const p = $('#admin-pass').value;
-      if (p === passOf(readOV())) { sessionStorage.setItem(SESSION, '1'); lv.hidden = true; av.hidden = false; render('overview'); }
-      else { $('#login-err').textContent = 'كلمة المرور غير صحيحة. الافتراضية: admin123'; }
+      // Try server-side login first (Supabase-backed). Fall back to client-side password on failure.
+      let ok = false, token = null;
+      try {
+        const r = await fetch(SCRIPT_BASE + 'api/admin-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: p }) });
+        const j = await r.json().catch(() => null);
+        if (r.ok && j && j.ok && j.token) { ok = true; token = j.token; }
+        else if (r.status === 401) { ok = false; }
+        else { // backend unavailable: fall back to client-side check
+          if (p === passOf(readOV())) { ok = true; }
+        }
+      } catch {
+        if (p === passOf(readOV())) { ok = true; }
+      }
+      if (ok) {
+        sessionStorage.setItem(SESSION, '1');
+        sessionStorage.setItem('kt_admin_pass', p);
+        if (token) sessionStorage.setItem('kt_admin_token', token);
+        lv.hidden = true; av.hidden = false; render('overview');
+      } else {
+        $('#login-err').textContent = 'كلمة المرور غير صحيحة. الافتراضية: admin123';
+      }
     });
     $$('.admin-side button[data-tab]').forEach((b) => b.addEventListener('click', () => render(b.dataset.tab)));
-    $('#admin-logout').addEventListener('click', () => { sessionStorage.removeItem(SESSION); location.reload(); });
+    $('#admin-logout').addEventListener('click', () => { sessionStorage.removeItem(SESSION); sessionStorage.removeItem('kt_admin_pass'); sessionStorage.removeItem('kt_admin_token'); location.reload(); });
     if (!ok) return;
     render('overview');
   }

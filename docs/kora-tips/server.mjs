@@ -3,6 +3,7 @@
 // AI key is read from env AI_API_KEY or the file /tmp/ai-key (never stored in site files).
 // Optional: AI_BASE_URL (any OpenAI-compatible endpoint), AI_MODEL.
 import http from 'node:http';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { createReadStream, readFileSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -13,6 +14,10 @@ const PORT = Number(process.env.PORT) || 3000;
 
 const AI_BASE_URL = (process.env.AI_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/+$/, '');
 const AI_MODEL = process.env.AI_MODEL || 'openai/gpt-oss-120b';
+// Supabase (admin overrides backend). Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in env.
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || '';
+const ADMIN_PASS_DEFAULT = 'admin123';
 // Daily limit of real AI analyses per visitor, per calendar day in Riyadh time (UTC+3).
 const AI_DAILY_LIMIT = (() => { const n = Math.floor(Number(process.env.AI_DAILY_LIMIT)); return Number.isFinite(n) && n > 0 ? n : 5; })();
 const RIYADH_MS = 3 * 3600 * 1000;
@@ -391,19 +396,208 @@ function takeDaily(visitor, now = Date.now()) {
 }
 const DAILY_MSG = `انتهى حدك اليومي: ${AI_DAILY_LIMIT} تحليلات بالذكاء الاصطناعي لكل زائر في اليوم. يتجدّد الحد بعد منتصف الليل بتوقيت السعودية، ويمكنك مشاهدة التحليلات المحفوظة للمباريات في أي وقت.`;
 
+async function readBody(req, max = 1024 * 1024) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > max) { const e = new Error('request body too large'); e.status = 413; throw e; }
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString('utf8');
+  if (!raw.trim()) return {};
+  try { return JSON.parse(raw); }
+  catch { const e = new Error('invalid JSON'); e.status = 400; throw e; }
+}
+
 const sendJson = (res, status, obj) => {
   const body = JSON.stringify(obj);
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(body) });
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Length': Buffer.byteLength(body),
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+  });
   res.end(body);
 };
 
-async function readBody(req, limit = 4096) {
-  return new Promise((resolve, reject) => {
-    let size = 0; const chunks = [];
-    req.on('data', (c) => { size += c.length; if (size > limit) { reject(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { reject(Object.assign(new Error('bad json'), { status: 400 })); } });
-    req.on('error', reject);
+// Timing-safe string comparison (avoids leaking the admin password via timing).
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a == null ? '' : a));
+  const bb = Buffer.from(String(b == null ? '' : b));
+  if (ba.length !== bb.length) return false;
+  try { return crypto.timingSafeEqual(ba, bb); } catch { return false; }
+}
+
+// Simple per-IP rate limiter for the admin endpoints.
+const adminUsage = new Map();
+function adminRateOk(ip) {
+  const now = Date.now();
+  const rec = adminUsage.get(ip) || { t: [] };
+  const recent = rec.t.filter((x) => now - x < 60000);
+  if (recent.length >= 30) return false;
+  recent.push(now);
+  adminUsage.set(ip, { t: recent });
+  if (adminUsage.size > 5000) for (const [k, r] of adminUsage) if (r.t.every((x) => now - x > 60000)) adminUsage.delete(k);
+  return true;
+}
+
+// Short-lived admin session tokens (issued by /api/admin-login). Avoids storing the password in the browser.
+const adminSessions = new Map();
+function createAdminToken() {
+  const t = crypto.randomBytes(32).toString('hex');
+  adminSessions.set(t, Date.now() + 8 * 3600 * 1000);
+  return t;
+}
+function verifyAdminToken(tok) {
+  if (!tok) return false;
+  const exp = adminSessions.get(String(tok));
+  if (!exp) return false;
+  if (Date.now() > exp) { adminSessions.delete(String(tok)); return false; }
+  return true;
+}
+
+/* ---------- Supabase helpers ---------- */
+// Wrapper for Supabase REST API (fetch). Uses service role key for writes, anon/key for reads.
+function sbUrl(table) {
+  if (!SUPABASE_URL) return null;
+  return `${SUPABASE_URL}/rest/v1/${table}`;
+}
+function sbHeaders(overrideKey) {
+  const key = overrideKey || SUPABASE_KEY;
+  return {
+    'apikey': key || '',
+    'Authorization': key ? `Bearer ${key}` : '',
+    'Content-Type': 'application/json',
+    'Accept': 'application/json'
+  };
+}
+async function sbFetch(table, method, body, key) {
+  const url = sbUrl(table);
+  if (!url) return null;
+  const init = {
+    method,
+    headers: sbHeaders(key),
+    body: body != null ? JSON.stringify(body) : undefined
+  };
+  const r = await fetch(url, init);
+  try { return await r.json(); } catch { return null; }
+}
+
+/* ---------- admin overrides storage (Supabase) ---------- */
+async function loadOverridesFromSupabase(key) {
+  const s = await sbFetch('kora_settings', 'GET', null, key);
+  const matches = await sbFetch('kora_match_overrides', 'GET', null, key);
+  const posts = await sbFetch('kora_posts', 'GET', null, key);
+  let settingsRow = null;
+  if (Array.isArray(s) && s.length > 0) settingsRow = s[0];
+  return {
+    settings: settingsRow,
+    matches: Array.isArray(matches) ? matches : [],
+    posts: Array.isArray(posts) ? posts : []
+  };
+}
+
+async function saveOverridesToSupabase(settings, matches, posts, key) {
+  // Save settings (upsert id=1). settings is an object.
+  if (settings && typeof settings === 'object') {
+    const payload = { id: 1, updated_at: new Date().toISOString() };
+    if (settings.brand != null) payload.brand = String(settings.brand);
+    if (settings.freeCount != null) payload.free_count = Number(settings.freeCount);
+    if (settings.adminPass != null) payload.admin_pass = String(settings.adminPass);
+    if (settings.revealAll != null) payload.reveal_all = !!settings.revealAll;
+    const existing = await sbFetch('kora_settings?id=eq.1', 'GET', null, key);
+    if (Array.isArray(existing) && existing.length > 0) {
+      await sbFetch('kora_settings?id=eq.1', 'PATCH', payload, key);
+    } else {
+      await sbFetch('kora_settings', 'POST', payload, key);
+    }
+  }
+  // Save matches (upsert by match_id)
+  if (Array.isArray(matches)) {
+    for (const m of matches) {
+      if (!m || !m.match_id) continue;
+      const mid = String(m.match_id).trim();
+      if (!/^\d{1,12}$/.test(mid)) continue; // validate match id
+      const payload = { match_id: mid, updated_at: new Date().toISOString() };
+      if (m.tip != null) payload.tip = String(m.tip).slice(0, 16);
+      if (m.conf != null && m.conf !== '') {
+        const c = Number(m.conf);
+        if (isFinite(c)) payload.conf = Math.min(10, Math.max(0, Math.round(c * 10) / 10));
+      }
+      if (m.free != null) payload.free = !!m.free;
+      if (m.banker != null) payload.banker = !!m.banker;
+      if (m.locked != null) payload.locked = !!m.locked;
+      if (m.result != null) payload.result = String(m.result);
+      const existing = await sbFetch(`kora_match_overrides?match_id=eq.${encodeURIComponent(m.match_id)}`, 'GET', null, key);
+      if (Array.isArray(existing) && existing.length > 0) {
+        await sbFetch(`kora_match_overrides?match_id=eq.${encodeURIComponent(m.match_id)}`, 'PATCH', payload, key);
+      } else {
+        await sbFetch('kora_match_overrides', 'POST', payload, key);
+      }
+    }
+  }
+  // Save posts (upsert by id)
+  if (Array.isArray(posts)) {
+    for (const p of posts) {
+      if (!p || !p.id) continue;
+      const pid = String(p.id).trim();
+      if (!pid) continue;
+      const payload = { id: pid };
+      if (p.tag != null) payload.tag = String(p.tag).slice(0, 60);
+      if (p.title != null) payload.title = String(p.title).slice(0, 200);
+      if (p.excerpt != null) payload.excerpt = String(p.excerpt).slice(0, 500);
+      if (p.body != null) payload.body = String(p.body).slice(0, 20000);
+      if (p.date != null) payload.date = String(p.date).slice(0, 20);
+      const existing = await sbFetch(`kora_posts?id=eq.${encodeURIComponent(pid)}`, 'GET', null, key);
+      if (Array.isArray(existing) && existing.length > 0) {
+        await sbFetch(`kora_posts?id=eq.${encodeURIComponent(pid)}`, 'PATCH', payload, key);
+      } else {
+        await sbFetch('kora_posts', 'POST', payload, key);
+      }
+    }
+  }
+}
+
+async function handleAdminOverridesGet(key) {
+  const ov = await loadOverridesFromSupabase(key);
+  const matchesMap = {};
+  (ov.matches || []).forEach((m) => {
+    matchesMap[String(m.match_id)] = {
+      tip: m.tip,
+      conf: m.conf,
+      free: m.free,
+      banker: m.banker,
+      locked: m.locked,
+      result: m.result
+    };
   });
+  const s = ov.settings || {};
+  const settingsObj = {
+    brand: s.brand || 'KORA TIPS',
+    freeCount: s.free_count != null ? s.free_count : 7,
+    adminPass: s.admin_pass || ADMIN_PASS_DEFAULT,
+    revealAll: !!s.reveal_all
+  };
+  return {
+    ok: true,
+    settings: settingsObj,
+    matches: matchesMap,
+    posts: ov.posts || []
+  };
+}
+
+async function handleAdminOverridesPost(body, key) {
+  try {
+    const { settings, matches, posts } = body || {};
+    await saveOverridesToSupabase(settings, matches, posts, key);
+    return { ok: true, message: 'Saved to Supabase' };
+  } catch (e) {
+    console.error('save overrides error:', e);
+    return { ok: false, error: (e && e.message) || 'Save failed' };
+  }
 }
 
 async function handleAIBets(req, res) {
@@ -660,8 +854,71 @@ const server = http.createServer(async (req, res) => {
       const ks = aiKeys();
       return sendJson(res, 200, { ok: true, configured: ks.length > 0, keys: ks.length, model: AI_MODEL, provider: host, quota: quotaFor(visitorKey(req)) });
     }
+    if (u.pathname === '/api/health' && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, supabase: !!(SUPABASE_URL && SUPABASE_KEY), ai: aiKeys().length > 0, time: new Date().toISOString() });
+    }
+    if (u.pathname === '/api/admin-login' && req.method === 'POST') {
+      if (!adminRateOk(visitorKey(req))) return sendJson(res, 429, { ok: false, code: 'rate', error: 'طلبات كثيرة. انتظر قليلاً.' });
+      let body;
+      try { body = await readBody(req, 4096); } catch (e) { return sendJson(res, e.status || 400, { ok: false, code: 'bad_request', error: 'طلب غير صالح.' }); }
+      let expectedPass = ADMIN_PASS_DEFAULT;
+      if (SUPABASE_URL && SUPABASE_KEY) {
+        const stored = await handleAdminOverridesGet(SUPABASE_KEY);
+        expectedPass = (stored && stored.settings && stored.settings.adminPass) || ADMIN_PASS_DEFAULT;
+      }
+      if (!safeEqual(body && body.password, expectedPass)) return sendJson(res, 401, { ok: false, code: 'unauthorized', error: 'كلمة المرور غير صحيحة.' });
+      return sendJson(res, 200, { ok: true, token: createAdminToken() });
+    }
     if (u.pathname === '/api/ai-bets' && req.method === 'POST') return await handleAIBets(req, res);
     if (u.pathname === '/api/ai-coupon' && req.method === 'POST') return await handleAICoupon(req, res);
+    if (u.pathname === '/api/admin-overrides' && req.method === 'GET') {
+      if (!adminRateOk(visitorKey(req))) return sendJson(res, 429, { ok: false, code: 'rate', error: 'طلبات كثيرة. انتظر قليلاً.' });
+      if (!SUPABASE_URL || !SUPABASE_KEY) return sendJson(res, 503, { ok: false, code: 'no_supabase', error: 'Supabase not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.' });
+      const out = await handleAdminOverridesGet(SUPABASE_KEY);
+      return sendJson(res, out.ok ? 200 : 500, out);
+    }
+    if (u.pathname === '/api/admin-overrides' && req.method === 'POST') {
+      if (!adminRateOk(visitorKey(req))) return sendJson(res, 429, { ok: false, code: 'rate', error: 'طلبات كثيرة. انتظر قليلاً.' });
+      if (!SUPABASE_URL || !SUPABASE_KEY) return sendJson(res, 503, { ok: false, code: 'no_supabase', error: 'Supabase not configured.' });
+      let body;
+      try { body = await readBody(req, 1024 * 1024); } catch (e) { return sendJson(res, e.status || 400, { ok: false, code: 'bad_request', error: 'طلب غير صالح.' }); }
+      // auth: accept a valid session token (preferred) or the admin password (backward compat)
+      const token = (req.headers['x-admin-token'] || (body && body.token) || '').toString();
+      let authorized = verifyAdminToken(token);
+      if (!authorized) {
+        const stored = await handleAdminOverridesGet(SUPABASE_KEY);
+        const expectedPass = (stored && stored.settings && stored.settings.adminPass) || ADMIN_PASS_DEFAULT;
+        if (safeEqual(body && body.password, expectedPass)) authorized = true;
+      }
+      if (!authorized) return sendJson(res, 401, { ok: false, code: 'unauthorized', error: 'كلمة المرور غير صحيحة.' });
+      const out = await handleAdminOverridesPost(body, SUPABASE_KEY);
+      return sendJson(res, out.ok ? 200 : 500, out);
+    }
+    if (u.pathname === '/api/admin-overrides' && req.method === 'DELETE') {
+      if (!adminRateOk(visitorKey(req))) return sendJson(res, 429, { ok: false, code: 'rate', error: 'طلبات كثيرة. انتظر قليلاً.' });
+      const token = String(req.headers['x-admin-token'] || '');
+      if (!verifyAdminToken(token)) return sendJson(res, 401, { ok: false, code: 'unauthorized', error: 'غير مصرّح.' });
+      // delete a single match override or post
+      if (!SUPABASE_URL || !SUPABASE_KEY) return sendJson(res, 503, { ok: false, code: 'no_supabase', error: 'Supabase not configured.' });
+      const type = String(u.searchParams.get('type') || '').trim();
+      const id = String(u.searchParams.get('id') || '').trim();
+      if (!id) return sendJson(res, 400, { ok: false, code: 'bad_request', error: 'معرّف غير صالح.' });
+      if (type === 'match') {
+        await sbFetch(`kora_match_overrides?match_id=eq.${encodeURIComponent(id)}`, 'DELETE', null, SUPABASE_KEY);
+      } else if (type === 'post') {
+        await sbFetch(`kora_posts?id=eq.${encodeURIComponent(id)}`, 'DELETE', null, SUPABASE_KEY);
+      } else {
+        return sendJson(res, 400, { ok: false, code: 'bad_request', error: 'نوع غير صالح.' });
+      }
+      return sendJson(res, 200, { ok: true, deleted: id });
+    }
+    if (u.pathname === '/api/admin-overrides' && req.method === 'OPTIONS') {
+      res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' });
+      return res.end();
+    }
+    if (u.pathname === '/api/admin-overrides' && (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'DELETE')) {
+      return sendJson(res, 405, { ok: false, code: 'method_not_allowed', error: 'Method not allowed' });
+    }
     if (u.pathname === '/api/ai-analyses' && req.method === 'GET') {
       const items = readAnalyses();
       const now = Date.now(), day = riyadhDay(now);
