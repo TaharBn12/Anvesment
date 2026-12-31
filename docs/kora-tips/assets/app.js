@@ -12,6 +12,11 @@
   const SCRIPT_BASE = (() => { try { return (document.currentScript && document.currentScript.src || location.href).replace(/assets\/[^\/?#]+.*$/, ''); } catch { return ''; } })();
   let BASE_OV = null;
   async function loadBase() {
+    // Try the live backend first (Supabase-backed overrides), then the published admin.json file.
+    try {
+      const r = await fetch(SCRIPT_BASE + 'api/admin-overrides', { cache: 'no-store' });
+      if (r.ok) { const j = await r.json(); if (j && j.ok) { BASE_OV = { matches: j.matches || {}, settings: j.settings || {}, posts: j.posts || [] }; return; } }
+    } catch {}
     try { const r = await fetch(SCRIPT_BASE + 'data/admin.json', { cache: 'no-store' }); if (r.ok) { const j = await r.json(); if (j && typeof j === 'object') BASE_OV = j; } } catch {}
   }
 

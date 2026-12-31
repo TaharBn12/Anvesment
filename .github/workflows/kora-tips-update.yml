@@ -1,0 +1,54 @@
+name: Update KORA TIPS site
+
+on:
+  schedule:
+    # Daily at 23:00 UTC (00:00 Algeria time).
+    - cron: '0 23 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: kora-tips-update
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Fetch daily data
+        working-directory: docs/kora-tips
+        env:
+          FOOTBALL_API_KEY: ${{ secrets.FOOTBALL_API_KEY }}
+          FOOTBALL_API_KEYS: ${{ secrets.FOOTBALL_API_KEYS }}
+        run: node fetch.mjs day
+
+      - name: Rebuild site
+        working-directory: docs/kora-tips
+        run: node build.mjs
+
+      - name: Commit and push changes
+        working-directory: docs/kora-tips
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git add -f data || true
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(kora-tips): daily data refresh and rebuild"
+          git push
