@@ -10,6 +10,17 @@ import { stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
+// Optional: load a .env file placed next to this script (never committed). Existing env vars take precedence.
+try {
+  const envRaw = readFileSync(path.join(ROOT, '.env'), 'utf8');
+  for (const line of envRaw.split(/\r?\n/)) {
+    const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/.exec(line);
+    if (!m) continue;
+    const key = m[1], rawVal = m[2].trim();
+    if (process.env[key] !== undefined) continue;
+    process.env[key] = rawVal.replace(/^['"]|['"]$/g, '');
+  }
+} catch {}
 const PORT = Number(process.env.PORT) || 3000;
 
 const AI_BASE_URL = (process.env.AI_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/+$/, '');
@@ -418,7 +429,7 @@ const sendJson = (res, status, obj) => {
     'Content-Length': Buffer.byteLength(body),
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Token',
   });
   res.end(body);
 };
@@ -561,6 +572,16 @@ async function saveOverridesToSupabase(settings, matches, posts, key) {
   }
 }
 
+async function getAdminPass(key) {
+  try {
+    const ov = await loadOverridesFromSupabase(key);
+    const s = (ov && ov.settings) || {};
+    return s.admin_pass || ADMIN_PASS_DEFAULT;
+  } catch {
+    return ADMIN_PASS_DEFAULT;
+  }
+}
+
 async function handleAdminOverridesGet(key) {
   const ov = await loadOverridesFromSupabase(key);
   const matchesMap = {};
@@ -578,7 +599,6 @@ async function handleAdminOverridesGet(key) {
   const settingsObj = {
     brand: s.brand || 'KORA TIPS',
     freeCount: s.free_count != null ? s.free_count : 7,
-    adminPass: s.admin_pass || ADMIN_PASS_DEFAULT,
     revealAll: !!s.reveal_all
   };
   return {
@@ -863,8 +883,7 @@ const server = http.createServer(async (req, res) => {
       try { body = await readBody(req, 4096); } catch (e) { return sendJson(res, e.status || 400, { ok: false, code: 'bad_request', error: 'طلب غير صالح.' }); }
       let expectedPass = ADMIN_PASS_DEFAULT;
       if (SUPABASE_URL && SUPABASE_KEY) {
-        const stored = await handleAdminOverridesGet(SUPABASE_KEY);
-        expectedPass = (stored && stored.settings && stored.settings.adminPass) || ADMIN_PASS_DEFAULT;
+        expectedPass = await getAdminPass(SUPABASE_KEY);
       }
       if (!safeEqual(body && body.password, expectedPass)) return sendJson(res, 401, { ok: false, code: 'unauthorized', error: 'كلمة المرور غير صحيحة.' });
       return sendJson(res, 200, { ok: true, token: createAdminToken() });
@@ -886,8 +905,7 @@ const server = http.createServer(async (req, res) => {
       const token = (req.headers['x-admin-token'] || (body && body.token) || '').toString();
       let authorized = verifyAdminToken(token);
       if (!authorized) {
-        const stored = await handleAdminOverridesGet(SUPABASE_KEY);
-        const expectedPass = (stored && stored.settings && stored.settings.adminPass) || ADMIN_PASS_DEFAULT;
+        const expectedPass = SUPABASE_URL && SUPABASE_KEY ? await getAdminPass(SUPABASE_KEY) : ADMIN_PASS_DEFAULT;
         if (safeEqual(body && body.password, expectedPass)) authorized = true;
       }
       if (!authorized) return sendJson(res, 401, { ok: false, code: 'unauthorized', error: 'كلمة المرور غير صحيحة.' });
@@ -913,7 +931,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, deleted: id });
     }
     if (u.pathname === '/api/admin-overrides' && req.method === 'OPTIONS') {
-      res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' });
+      res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Token' });
       return res.end();
     }
     if (u.pathname === '/api/admin-overrides' && (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'DELETE')) {

@@ -27,25 +27,24 @@
     return out;
   }
   function saveOV(o) { try { localStorage.setItem(OV_KEY, JSON.stringify(o)); } catch {} 
-    // Sync to backend (Supabase) if configured and an admin session token is available.
+    // Sync to backend (Supabase) if a session token is available.
     try {
       const token = sessionStorage.getItem('kt_admin_token');
-      const pass = sessionStorage.getItem('kt_admin_pass');
-      if (token || pass) {
+      if (token) {
         const payload = {
-          token: token || undefined,
-          password: pass || undefined,
           settings: o.settings || {},
           matches: Object.keys(o.matches || {}).map((id) => Object.assign({ match_id: id }, o.matches[id] || {})),
           posts: o.posts || []
         };
-        const headers = { 'Content-Type': 'application/json' };
-        if (token) headers['X-Admin-Token'] = token;
-        fetch(SCRIPT_BASE + 'api/admin-overrides', { method: 'POST', headers, body: JSON.stringify(payload) }).catch(() => {});
+        const headers = { 'Content-Type': 'application/json', 'X-Admin-Token': token };
+        fetch(SCRIPT_BASE + 'api/admin-overrides', { method: 'POST', headers, body: JSON.stringify(payload) })
+          .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .then((j) => { if (!j || !j.ok) throw new Error((j && j.error) || 'Save failed'); })
+          .catch((e) => { console.warn('backend sync failed:', e && e.message); try { toast('تعذّر المزامنة مع الخادم؛ حُفظ محلياً.'); } catch {} });
       }
     } catch {}
   }
-  function passOf(ov) { return ov.settings?.pass || 'admin123'; }
+  function passOf(ov) { return ov.settings?.adminPass || ov.settings?.pass || 'admin123'; }
   function toast(t) { const el = document.createElement('div'); el.className = 'toast'; el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), 1800); }
   function subs() { try { return JSON.parse(localStorage.getItem(SUBS_KEY) || '[]'); } catch { return []; } }
   function saveSubs(s) { localStorage.setItem(SUBS_KEY, JSON.stringify(s)); }
@@ -73,7 +72,6 @@
       }
       if (ok) {
         sessionStorage.setItem(SESSION, '1');
-        sessionStorage.setItem('kt_admin_pass', p);
         if (token) sessionStorage.setItem('kt_admin_token', token);
         lv.hidden = true; av.hidden = false; render('overview');
       } else {
@@ -113,7 +111,7 @@
       </div>
       <div class="panel"><h3>اختصارات</h3>
         <div class="toolbar"><button class="btn primary sm" data-go="matches">تعديل المباريات والنتائج</button><button class="btn sm" data-go="posts">إضافة مقال</button><button class="btn sm" data-go="settings">الإعدادات والنسخ الاحتياطي</button><a class="btn sm" href="../index.html" target="_blank">عرض الموقع</a></div>
-        <p class="note">ملاحظة: لوحة الإدارة تعمل من دون خادم؛ التعديلات تُحفظ في هذا الجهاز وتظهر للزائر نفسه. لنشرها لكل الزوار استخدم «تنزيل البيانات» ثم ارفع الملف إلى مستضيف الموقع (انظر الإعدادات).</p>
+        <p class="note">ملاحظة: تُحفظ التعديلات في هذا الجهاز. إن كان الخادم متصلاً (Supabase) فتُزامن تلقائياً لتظهر لجميع الزوار. وإلا فاستخدم «تنزيل البيانات» ثم ارفع الملف admin.json (انظر الإعدادات).</p>
       </div>`;
     $$('[data-go]', main).forEach((b) => b.addEventListener('click', () => render(b.dataset.go)));
     // AI usage counters (saved analyses + new ones generated today in Riyadh time).
@@ -278,7 +276,7 @@
       ov.settings.brand = $('#s-brand').value.trim() || D.brand;
       ov.settings.freeCount = Number($('#s-free').value) || D.freeCount;
       ov.settings.revealAll = $('#s-reveal').checked;
-      const p = $('#s-pass').value.trim(); if (p) ov.settings.pass = p;
+      const p = $('#s-pass').value.trim(); if (p) ov.settings.adminPass = p;
       saveOV(ov); toast('تم حفظ الإعدادات');
     });
     $('#s-export').addEventListener('click', () => {
