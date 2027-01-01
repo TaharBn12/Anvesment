@@ -17,3 +17,5 @@ services:
         sync: false
       - key: FOOTBALL_API_KEY
         sync: false
+      - key: SPORTMONKS_API_KEY
+        sync: false
