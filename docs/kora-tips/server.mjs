@@ -852,7 +852,7 @@ const FOOTBALL_KEYS = [...new Set(
 )];
 let fetchRunning = false;
 let lastFetch = { started_at: null, finished_at: null, ok: null, message: '' };
-const fetchStatus = () => ({ running: fetchRunning, keys: FOOTBALL_KEYS.length, last: lastFetch });
+const fetchStatus = () => ({ running: fetchRunning, keys: FOOTBALL_KEYS.length, last: lastFetch, results_running: resultsRunning, results_last: lastResultsRefresh });
 const FETCH_STATE_FILE = 'fetch-state.json';
 const DAILY_FETCH_HOUR_UTC = 23;
 let dailyFetchState = { last_slot: null, last_ok_at: null };
@@ -927,6 +927,41 @@ async function runDailyFetch(reason) {
   } finally {
     fetchRunning = false;
   }
+}
+
+/* ---------- auto results refresh every 2 minutes (LiveScore, no API quota) ---------- */
+const RESULTS_REFRESH_MS = 2 * 60 * 1000;
+let resultsRunning = false;
+let lastResultsRefresh = { started_at: null, finished_at: null, ok: null, message: '' };
+
+async function runResultsRefresh(reason) {
+  if (fetchRunning || resultsRunning) return false;
+  resultsRunning = true;
+  lastResultsRefresh = { started_at: new Date().toISOString(), finished_at: null, ok: null, message: reason || '' };
+  try {
+    const f = await runNode('fetch.mjs', ['results']);
+    if (!f.ok) {
+      lastResultsRefresh = { ...lastResultsRefresh, finished_at: new Date().toISOString(), ok: false, message: 'results failed: ' + f.message };
+      console.error('[results] fetch failed:', f.message);
+      return false;
+    }
+    await pushOneToSupabase('results.json');
+    const b = await runNode('build.mjs');
+    lastResultsRefresh = { ...lastResultsRefresh, finished_at: new Date().toISOString(), ok: b.ok, message: b.ok ? 'ok' : 'build failed: ' + b.message };
+    console.log(`[results] refresh done (${b.ok ? 'ok' : b.message})`);
+    return b.ok;
+  } catch (e) {
+    lastResultsRefresh = { ...lastResultsRefresh, finished_at: new Date().toISOString(), ok: false, message: e.message };
+    console.error('[results] error:', e.message);
+    return false;
+  } finally {
+    resultsRunning = false;
+  }
+}
+
+function scheduleResultsRefresh() {
+  console.log(`[results] auto refresh every ${RESULTS_REFRESH_MS / 60000} min`);
+  setInterval(() => { runResultsRefresh('timer'); }, RESULTS_REFRESH_MS).unref?.();
 }
 
 /* ---------- persist fetched data in Supabase (survives Render restarts) ---------- */
@@ -1132,5 +1167,5 @@ server.listen(PORT, '0.0.0.0', () => {
   scheduleDailyFetch();
   restoreDataFromSupabase()
     .catch((e) => console.error('[persist] restore error:', e.message))
-    .finally(() => { loadFetchState(); maybeCatchUpFetch('startup'); });
+    .finally(() => { loadFetchState(); maybeCatchUpFetch('startup'); scheduleResultsRefresh(); });
 });
