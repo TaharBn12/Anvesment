@@ -8,6 +8,7 @@ import path from 'node:path';
 import { createReadStream, readFileSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 // Optional: load a .env file placed next to this script (never committed). Existing env vars take precedence.
@@ -843,6 +844,71 @@ const MIME = {
 };
 const BLOCK = new Set(['/build.mjs', '/fetch.mjs', '/server.mjs']);
 
+/* ---------- daily data fetch (self-updating site on Render) ---------- */
+const FOOTBALL_KEYS = [...new Set(
+  [process.env.FOOTBALL_API_KEYS, process.env.FOOTBALL_API_KEY]
+    .flatMap((s) => String(s || '').split(/[\s,]+/))
+    .filter(Boolean),
+)];
+let fetchRunning = false;
+let lastFetch = { started_at: null, finished_at: null, ok: null, message: '' };
+const fetchStatus = () => ({ running: fetchRunning, keys: FOOTBALL_KEYS.length, last: lastFetch });
+
+function runNode(script, args = []) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(ROOT, script), ...args], { cwd: ROOT, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    const onData = (d) => { const s = d.toString(); out += s; process.stdout.write(`[fetch] ${s}`); };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    child.on('error', (e) => resolve({ ok: false, message: e.message, out }));
+    child.on('close', (code) => resolve({ ok: code === 0, message: `exit ${code}`, out }));
+  });
+}
+
+async function runDailyFetch(reason) {
+  if (fetchRunning) { console.log('[fetch] already running, skip'); return; }
+  if (!FOOTBALL_KEYS.length) { console.log('[fetch] skipped: set FOOTBALL_API_KEY (or FOOTBALL_API_KEYS) in env'); return; }
+  fetchRunning = true;
+  lastFetch = { started_at: new Date().toISOString(), finished_at: null, ok: null, message: reason || '' };
+  try {
+    console.log(`[fetch] start (${reason || 'scheduled'})`);
+    const f = await runNode('fetch.mjs', ['day']);
+    if (!f.ok) {
+      lastFetch = { ...lastFetch, finished_at: new Date().toISOString(), ok: false, message: 'fetch failed: ' + f.message };
+      console.error('[fetch] fetch.mjs failed:', f.message);
+      return;
+    }
+    const b = await runNode('build.mjs');
+    lastFetch = { ...lastFetch, finished_at: new Date().toISOString(), ok: b.ok, message: b.ok ? 'ok' : 'build failed: ' + b.message };
+    console.log(`[fetch] done (${lastFetch.ok ? 'ok' : lastFetch.message})`);
+  } catch (e) {
+    lastFetch = { ...lastFetch, finished_at: new Date().toISOString(), ok: false, message: e.message };
+    console.error('[fetch] error:', e.message);
+  } finally {
+    fetchRunning = false;
+  }
+}
+
+function scheduleDailyFetch() {
+  if (!FOOTBALL_KEYS.length) { console.log('[fetch] no FOOTBALL_API_KEY set; daily fetch disabled'); return; }
+  // Daily at 23:00 UTC (00:00 Algeria time).
+  const nextRun = () => {
+    const now = new Date();
+    const t = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 0, 0, 0));
+    if (t <= now) t.setUTCDate(t.getUTCDate() + 1);
+    return t;
+  };
+  const arm = () => {
+    const t = nextRun();
+    const ms = t - Date.now();
+    console.log(`[fetch] next run at ${t.toISOString()} (in ${Math.round(ms / 60000)} min)`);
+    setTimeout(async () => { await runDailyFetch('scheduled'); arm(); }, ms).unref?.();
+  };
+  arm();
+  if (process.env.FETCH_ON_START === '1' || process.env.FETCH_ON_START === 'true') runDailyFetch('startup');
+}
+
 async function serveStatic(req, res, u) {
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Method Not Allowed'); }
   let p;
@@ -875,7 +941,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, configured: ks.length > 0, keys: ks.length, model: AI_MODEL, provider: host, quota: quotaFor(visitorKey(req)) });
     }
     if (u.pathname === '/api/health' && req.method === 'GET') {
-      return sendJson(res, 200, { ok: true, supabase: !!(SUPABASE_URL && SUPABASE_KEY), ai: aiKeys().length > 0, time: new Date().toISOString() });
+      return sendJson(res, 200, { ok: true, supabase: !!(SUPABASE_URL && SUPABASE_KEY), ai: aiKeys().length > 0, football: FOOTBALL_KEYS.length > 0, fetch: fetchStatus(), time: new Date().toISOString() });
+    }
+    if (u.pathname === '/api/admin-fetch' && req.method === 'POST') {
+      if (!adminRateOk(visitorKey(req))) return sendJson(res, 429, { ok: false, code: 'rate', error: 'طلبات كثيرة. انتظر قليلاً.' });
+      const token = String(req.headers['x-admin-token'] || '');
+      if (!verifyAdminToken(token)) return sendJson(res, 401, { ok: false, code: 'unauthorized', error: 'غير مصرّح.' });
+      runDailyFetch('manual');
+      return sendJson(res, 202, { ok: true, started: true, fetch: fetchStatus() });
     }
     if (u.pathname === '/api/admin-login' && req.method === 'POST') {
       if (!adminRateOk(visitorKey(req))) return sendJson(res, 429, { ok: false, code: 'rate', error: 'طلبات كثيرة. انتظر قليلاً.' });
@@ -965,5 +1038,6 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   const ks = aiKeys();
-  console.log(`KORA TIPS server on http://0.0.0.0:${PORT} — AI: ${ks.length ? `on (${AI_MODEL} @ ${AI_BASE_URL}, ${ks.length} key${ks.length > 1 ? 's' : ''})` : 'off (set AI_API_KEY or /tmp/ai-key)'} — daily limit: ${AI_DAILY_LIMIT}/visitor`);
+  console.log(`KORA TIPS server on http://0.0.0.0:${PORT} — AI: ${ks.length ? `on (${AI_MODEL} @ ${AI_BASE_URL}, ${ks.length} key${ks.length > 1 ? 's' : ''})` : 'off (set AI_API_KEY or /tmp/ai-key)'} — football fetch: ${FOOTBALL_KEYS.length ? 'on' : 'off (set FOOTBALL_API_KEY)'} — daily limit: ${AI_DAILY_LIMIT}/visitor`);
+  scheduleDailyFetch();
 });
