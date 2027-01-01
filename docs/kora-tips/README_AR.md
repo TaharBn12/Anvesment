@@ -32,7 +32,8 @@
 - اضبط `FOOTBALL_API_KEY` (أو `FOOTBALL_API_KEYS`) في Environment على Render لتفعيل الجلب التلقائي.
 - (اختياري) `FETCH_ON_START=1` لتشغيل جلب عند إقلاع الخادم.
 - لتشغيل جلب يدوي: `POST /api/admin-fetch` مع ترويسة `X-Admin-Token` (بعد تسجيل الدخول).
-- workflow GitHub `.github/workflows/kora-tips-update.yml` (يومياً 23:00 UTC) يبقى كنسخة احتياطية؛ أضف Secret `FOOTBALL_API_KEY` أو `FOOTBALL_API_KEYS`.
+- البيانات التي يجلبها الخادم تُحفظ في جدول Supabase `kora_data` بعد كل جلب، وتُستعاد تلقائياً عند إقلاع الخادم (ثم يُعاد البناء) حتى لا تُفقد عند إعادة تشغيل Render.
+- workflow GitHub `.github/workflows/kora-tips-update.yml` أصبح يدوياً فقط (`workflow_dispatch`)؛ لا يعمل مجدولاً حتى لا يتكرر الجلب. أضف Secret `FOOTBALL_API_KEY` أو `FOOTBALL_API_KEYS` إن أردت تشغيله يدوياً.
 
 ## أمان
 - كلمة المرور لا تُخزّن في المتصفح؛ يُصدر الخادم رمزاً (8 ساعات).
