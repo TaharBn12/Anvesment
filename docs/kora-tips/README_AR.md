@@ -28,8 +28,11 @@
   - `localStorage.setItem('kt_api_base', 'https://your-api.onrender.com/')` (أو عيّن `window.KORA_API_BASE` قبل تحميل السكربت).
 
 ## أتمتة البيانات
-- workflow: `.github/workflows/kora-tips-update.yml` (يومياً 23:00 UTC).
-- أضف Secret `FOOTBALL_API_KEY` في GitHub (Settings → Secrets → Actions).
+- الخادم على Render يجلب البيانات بنفسه يومياً (23:00 UTC = 00:00 الجزائر): يشغّل `fetch.mjs day` ثم `build.mjs`.
+- اضبط `FOOTBALL_API_KEY` (أو `FOOTBALL_API_KEYS`) في Environment على Render لتفعيل الجلب التلقائي.
+- (اختياري) `FETCH_ON_START=1` لتشغيل جلب عند إقلاع الخادم.
+- لتشغيل جلب يدوي: `POST /api/admin-fetch` مع ترويسة `X-Admin-Token` (بعد تسجيل الدخول).
+- workflow GitHub `.github/workflows/kora-tips-update.yml` (يومياً 23:00 UTC) يبقى كنسخة احتياطية؛ أضف Secret `FOOTBALL_API_KEY` أو `FOOTBALL_API_KEYS`.
 
 ## أمان
 - كلمة المرور لا تُخزّن في المتصفح؛ يُصدر الخادم رمزاً (8 ساعات).
