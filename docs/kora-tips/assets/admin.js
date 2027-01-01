@@ -8,10 +8,12 @@
   const CODES = { H: 'فوز المضيف (1)', D: 'تعادل (X)', A: 'فوز الضيف (2)', '1X': 'مضيف أو تعادل (1X)', X2: 'ضيف أو تعادل (X2)', '12': 'لا تعادل (12)', O25: 'أكثر من 2.5', U25: 'أقل من 2.5', BTTS: 'الفريقان يسجلان: نعم', BTTSN: 'الفريقان يسجلان: لا' };
 
   const SCRIPT_BASE = (() => { try { return (document.currentScript && document.currentScript.src || location.href).replace(/assets\/[^\/?#]+.*$/, ''); } catch { return ''; } })();
+  // Optional external API base (Render/Koyeb backend). Set via window.KORA_API_BASE or localStorage 'kt_api_base'.
+  const API_BASE = (() => { try { const cfg = (window.KORA_API_BASE || localStorage.getItem('kt_api_base') || '').trim(); if (cfg) return cfg.replace(/\/+$/, '') + '/'; } catch {} return SCRIPT_BASE; })();
   let BASE_OV = null;
   async function loadBase() {
     try {
-      const r = await fetch(SCRIPT_BASE + 'api/admin-overrides', { cache: 'no-store' });
+      const r = await fetch(API_BASE + 'api/admin-overrides', { cache: 'no-store' });
       if (r.ok) { const j = await r.json(); if (j && j.ok) { BASE_OV = { matches: j.matches || {}, settings: j.settings || {}, posts: j.posts || [] }; return; } }
     } catch {}
     try { const r = await fetch(SCRIPT_BASE + 'data/admin.json', { cache: 'no-store' }); if (r.ok) { const j = await r.json(); if (j && typeof j === 'object') BASE_OV = j; } } catch {}
@@ -37,7 +39,7 @@
           posts: o.posts || []
         };
         const headers = { 'Content-Type': 'application/json', 'X-Admin-Token': token };
-        fetch(SCRIPT_BASE + 'api/admin-overrides', { method: 'POST', headers, body: JSON.stringify(payload) })
+        fetch(API_BASE + 'api/admin-overrides', { method: 'POST', headers, body: JSON.stringify(payload) })
           .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
           .then((j) => { if (!j || !j.ok) throw new Error((j && j.error) || 'Save failed'); })
           .catch((e) => { console.warn('backend sync failed:', e && e.message); try { toast('تعذّر المزامنة مع الخادم؛ حُفظ محلياً.'); } catch {} });
@@ -60,7 +62,7 @@
       // Try server-side login first (Supabase-backed). Fall back to client-side password on failure.
       let ok = false, token = null;
       try {
-        const r = await fetch(SCRIPT_BASE + 'api/admin-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: p }) });
+        const r = await fetch(API_BASE + 'api/admin-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: p }) });
         const j = await r.json().catch(() => null);
         if (r.ok && j && j.ok && j.token) { ok = true; token = j.token; }
         else if (r.status === 401) { ok = false; }
@@ -115,7 +117,7 @@
       </div>`;
     $$('[data-go]', main).forEach((b) => b.addEventListener('click', () => render(b.dataset.go)));
     // AI usage counters (saved analyses + new ones generated today in Riyadh time).
-    fetch(SCRIPT_BASE + 'api/ai-analyses', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+    fetch(API_BASE + 'api/ai-analyses', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
       if (!j || !j.ok || !j.stats) return;
       const a = $('#ov-ai-total'), b = $('#ov-ai-today');
       if (a) a.textContent = j.stats.total; if (b) b.textContent = j.stats.today;
@@ -366,7 +368,7 @@
     };
     const load = async () => {
       try {
-        const r = await fetch(SCRIPT_BASE + 'api/ai-analyses', { cache: 'no-store' });
+        const r = await fetch(API_BASE + 'api/ai-analyses', { cache: 'no-store' });
         const j = await r.json();
         if (!r.ok || !j.ok) throw new Error('bad');
         items = j.items || [];
@@ -394,7 +396,7 @@
       if (b.dataset.act === 'del') {
         if (!confirm('حذف هذا التحليل نهائياً؟')) return;
         try {
-          const r = await fetch(SCRIPT_BASE + 'api/ai-analyses?id=' + encodeURIComponent(id), { method: 'DELETE' });
+          const r = await fetch(API_BASE + 'api/ai-analyses?id=' + encodeURIComponent(id), { method: 'DELETE' });
           const j = await r.json();
           if (!r.ok || !j.ok) throw new Error('bad');
           items = items.filter((x) => x.id !== id); draw(); toast('تم حذف التحليل');
