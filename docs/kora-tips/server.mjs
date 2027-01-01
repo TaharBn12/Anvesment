@@ -873,7 +873,12 @@ async function runDailyFetch(reason) {
   lastFetch = { started_at: new Date().toISOString(), finished_at: null, ok: null, message: reason || '' };
   try {
     console.log(`[fetch] start (${reason || 'scheduled'})`);
-    const f = await runNode('fetch.mjs', ['day']);
+    let f = await runNode('fetch.mjs', ['day']);
+    if (!f.ok) {
+      // Day fetch can fail when the API-Football daily quota is used up. Results (LiveScore) do not need that quota.
+      console.log('[fetch] day fetch failed (' + f.message + '), trying results-only refresh');
+      f = await runNode('fetch.mjs', ['results']);
+    }
     if (!f.ok) {
       lastFetch = { ...lastFetch, finished_at: new Date().toISOString(), ok: false, message: 'fetch failed: ' + f.message };
       console.error('[fetch] fetch.mjs failed:', f.message);
