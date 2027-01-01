@@ -853,6 +853,34 @@ const FOOTBALL_KEYS = [...new Set(
 let fetchRunning = false;
 let lastFetch = { started_at: null, finished_at: null, ok: null, message: '' };
 const fetchStatus = () => ({ running: fetchRunning, keys: FOOTBALL_KEYS.length, last: lastFetch });
+const FETCH_STATE_FILE = 'fetch-state.json';
+const DAILY_FETCH_HOUR_UTC = 23;
+let dailyFetchState = { last_slot: null, last_ok_at: null };
+let lastFetchAttempt = 0;
+function loadFetchState() {
+  try {
+    const s = JSON.parse(readFileSync(path.join(ROOT, 'data', FETCH_STATE_FILE), 'utf8'));
+    if (s && typeof s === 'object') dailyFetchState = { last_slot: s.last_slot || null, last_ok_at: s.last_ok_at || null };
+  } catch {}
+}
+// Latest 23:00 UTC slot that has already passed. The daily fetch must complete one per slot.
+function scheduledSlot(now = Date.now()) {
+  const d = new Date(now);
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), DAILY_FETCH_HOUR_UTC, 0, 0, 0));
+  if (t.getTime() > now) t.setUTCDate(t.getUTCDate() - 1);
+  return t.toISOString();
+}
+// Run the daily fetch when its slot was missed (server was asleep, restarted, etc.).
+function maybeCatchUpFetch(reason) {
+  if (fetchRunning || !FOOTBALL_KEYS.length) return false;
+  const slot = scheduledSlot();
+  if (dailyFetchState.last_slot === slot) return false;
+  if (Date.now() - lastFetchAttempt < 10 * 60 * 1000) return false;
+  lastFetchAttempt = Date.now();
+  console.log(`[fetch] catch-up (${reason || 'cron'}) for slot ${slot}`);
+  runDailyFetch(reason || 'cron');
+  return true;
+}
 
 function runNode(script, args = []) {
   return new Promise((resolve) => {
@@ -887,6 +915,11 @@ async function runDailyFetch(reason) {
     await pushDataToSupabase();
     const b = await runNode('build.mjs');
     lastFetch = { ...lastFetch, finished_at: new Date().toISOString(), ok: b.ok, message: b.ok ? 'ok' : 'build failed: ' + b.message };
+    if (b.ok) {
+      dailyFetchState = { last_slot: scheduledSlot(), last_ok_at: new Date().toISOString() };
+      try { writeFileSync(path.join(ROOT, 'data', FETCH_STATE_FILE), JSON.stringify(dailyFetchState)); } catch (e) { console.error('[fetch] state write failed:', e.message); }
+      await pushOneToSupabase(FETCH_STATE_FILE);
+    }
     console.log(`[fetch] done (${lastFetch.ok ? 'ok' : lastFetch.message})`);
   } catch (e) {
     lastFetch = { ...lastFetch, finished_at: new Date().toISOString(), ok: false, message: e.message };
@@ -897,24 +930,26 @@ async function runDailyFetch(reason) {
 }
 
 /* ---------- persist fetched data in Supabase (survives Render restarts) ---------- */
-const PERSIST_FILES = ['fixtures.json', 'predictions.json', 'injuries.json', 'results.json'];
+const PERSIST_FILES = ['fixtures.json', 'predictions.json', 'injuries.json', 'results.json', FETCH_STATE_FILE];
+
+async function pushOneToSupabase(name) {
+  if (!SUPABASE_URL || !SUPABASE_KEY) return;
+  let val;
+  try { val = JSON.parse(readFileSync(path.join(ROOT, 'data', name), 'utf8')); } catch { return; }
+  try {
+    const existing = await sbFetch(`kora_data?key=eq.${encodeURIComponent(name)}`, 'GET', null, SUPABASE_KEY);
+    const payload = { key: name, value: val, updated_at: new Date().toISOString() };
+    if (Array.isArray(existing) && existing.length > 0) {
+      await sbFetch(`kora_data?key=eq.${encodeURIComponent(name)}`, 'PATCH', payload, SUPABASE_KEY);
+    } else {
+      await sbFetch('kora_data', 'POST', payload, SUPABASE_KEY);
+    }
+    console.log(`[persist] saved ${name} to Supabase`);
+  } catch (e) { console.error(`[persist] ${name} failed:`, e.message); }
+}
 
 async function pushDataToSupabase() {
-  if (!SUPABASE_URL || !SUPABASE_KEY) return;
-  for (const name of PERSIST_FILES) {
-    let val;
-    try { val = JSON.parse(readFileSync(path.join(ROOT, 'data', name), 'utf8')); } catch { continue; }
-    try {
-      const existing = await sbFetch(`kora_data?key=eq.${encodeURIComponent(name)}`, 'GET', null, SUPABASE_KEY);
-      const payload = { key: name, value: val, updated_at: new Date().toISOString() };
-      if (Array.isArray(existing) && existing.length > 0) {
-        await sbFetch(`kora_data?key=eq.${encodeURIComponent(name)}`, 'PATCH', payload, SUPABASE_KEY);
-      } else {
-        await sbFetch('kora_data', 'POST', payload, SUPABASE_KEY);
-      }
-      console.log(`[persist] saved ${name} to Supabase`);
-    } catch (e) { console.error(`[persist] ${name} failed:`, e.message); }
-  }
+  for (const name of PERSIST_FILES) await pushOneToSupabase(name);
 }
 
 async function restoreDataFromSupabase() {
@@ -952,6 +987,8 @@ function scheduleDailyFetch() {
     setTimeout(async () => { await runDailyFetch('scheduled'); arm(); }, ms).unref?.();
   };
   arm();
+  // Backup timer: catches a missed daily fetch while the server stays awake (timer drift, late deploy, etc.).
+  setInterval(() => maybeCatchUpFetch('timer'), 10 * 60 * 1000).unref?.();
   if (process.env.FETCH_ON_START === '1' || process.env.FETCH_ON_START === 'true') runDailyFetch('startup');
 }
 
@@ -988,6 +1025,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/health' && req.method === 'GET') {
       return sendJson(res, 200, { ok: true, supabase: !!(SUPABASE_URL && SUPABASE_KEY), ai: aiKeys().length > 0, football: FOOTBALL_KEYS.length > 0, fetch: fetchStatus(), time: new Date().toISOString() });
+    }
+    if ((u.pathname === '/api/cron' || u.pathname === '/api/ping') && (req.method === 'GET' || req.method === 'POST')) {
+      const need = String(process.env.CRON_TOKEN || '');
+      if (need && String(u.searchParams.get('token') || '') !== need) return sendJson(res, 401, { ok: false, code: 'unauthorized', error: 'غير مصرّح.' });
+      const started = maybeCatchUpFetch('cron');
+      return sendJson(res, 200, { ok: true, started, slot: scheduledSlot(), state: dailyFetchState, fetch: fetchStatus(), time: new Date().toISOString() });
     }
     if (u.pathname === '/api/admin-fetch' && req.method === 'POST') {
       if (!adminRateOk(visitorKey(req))) return sendJson(res, 429, { ok: false, code: 'rate', error: 'طلبات كثيرة. انتظر قليلاً.' });
@@ -1085,6 +1128,9 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, '0.0.0.0', () => {
   const ks = aiKeys();
   console.log(`KORA TIPS server on http://0.0.0.0:${PORT} — AI: ${ks.length ? `on (${AI_MODEL} @ ${AI_BASE_URL}, ${ks.length} key${ks.length > 1 ? 's' : ''})` : 'off (set AI_API_KEY or /tmp/ai-key)'} — football fetch: ${FOOTBALL_KEYS.length ? 'on' : 'off (set FOOTBALL_API_KEY)'} — daily limit: ${AI_DAILY_LIMIT}/visitor`);
+  loadFetchState();
   scheduleDailyFetch();
-  restoreDataFromSupabase().catch((e) => console.error('[persist] restore error:', e.message));
+  restoreDataFromSupabase()
+    .catch((e) => console.error('[persist] restore error:', e.message))
+    .finally(() => { loadFetchState(); maybeCatchUpFetch('startup'); });
 });
