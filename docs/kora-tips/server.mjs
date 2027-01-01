@@ -879,6 +879,7 @@ async function runDailyFetch(reason) {
       console.error('[fetch] fetch.mjs failed:', f.message);
       return;
     }
+    await pushDataToSupabase();
     const b = await runNode('build.mjs');
     lastFetch = { ...lastFetch, finished_at: new Date().toISOString(), ok: b.ok, message: b.ok ? 'ok' : 'build failed: ' + b.message };
     console.log(`[fetch] done (${lastFetch.ok ? 'ok' : lastFetch.message})`);
@@ -888,6 +889,46 @@ async function runDailyFetch(reason) {
   } finally {
     fetchRunning = false;
   }
+}
+
+/* ---------- persist fetched data in Supabase (survives Render restarts) ---------- */
+const PERSIST_FILES = ['fixtures.json', 'predictions.json', 'injuries.json', 'results.json'];
+
+async function pushDataToSupabase() {
+  if (!SUPABASE_URL || !SUPABASE_KEY) return;
+  for (const name of PERSIST_FILES) {
+    let val;
+    try { val = JSON.parse(readFileSync(path.join(ROOT, 'data', name), 'utf8')); } catch { continue; }
+    try {
+      const existing = await sbFetch(`kora_data?key=eq.${encodeURIComponent(name)}`, 'GET', null, SUPABASE_KEY);
+      const payload = { key: name, value: val, updated_at: new Date().toISOString() };
+      if (Array.isArray(existing) && existing.length > 0) {
+        await sbFetch(`kora_data?key=eq.${encodeURIComponent(name)}`, 'PATCH', payload, SUPABASE_KEY);
+      } else {
+        await sbFetch('kora_data', 'POST', payload, SUPABASE_KEY);
+      }
+      console.log(`[persist] saved ${name} to Supabase`);
+    } catch (e) { console.error(`[persist] ${name} failed:`, e.message); }
+  }
+}
+
+async function restoreDataFromSupabase() {
+  if (!SUPABASE_URL || !SUPABASE_KEY) return false;
+  const rows = await sbFetch('kora_data?select=key,value', 'GET', null, SUPABASE_KEY);
+  if (!Array.isArray(rows) || !rows.length) return false;
+  let restored = false;
+  for (const row of rows) {
+    if (!row || !PERSIST_FILES.includes(row.key) || row.value == null) continue;
+    try {
+      writeFileSync(path.join(ROOT, 'data', row.key), JSON.stringify(row.value));
+      restored = true;
+    } catch (e) { console.error(`[persist] restore ${row.key} failed:`, e.message); }
+  }
+  if (restored) {
+    const b = await runNode('build.mjs');
+    console.log(`[persist] restored data from Supabase and rebuilt (${b.ok ? 'ok' : b.message})`);
+  }
+  return restored;
 }
 
 function scheduleDailyFetch() {
@@ -1040,4 +1081,5 @@ server.listen(PORT, '0.0.0.0', () => {
   const ks = aiKeys();
   console.log(`KORA TIPS server on http://0.0.0.0:${PORT} — AI: ${ks.length ? `on (${AI_MODEL} @ ${AI_BASE_URL}, ${ks.length} key${ks.length > 1 ? 's' : ''})` : 'off (set AI_API_KEY or /tmp/ai-key)'} — football fetch: ${FOOTBALL_KEYS.length ? 'on' : 'off (set FOOTBALL_API_KEY)'} — daily limit: ${AI_DAILY_LIMIT}/visitor`);
   scheduleDailyFetch();
+  restoreDataFromSupabase().catch((e) => console.error('[persist] restore error:', e.message));
 });

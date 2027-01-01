@@ -1,9 +1,8 @@
 name: Update KORA TIPS site
 
 on:
-  schedule:
-    # Daily at 23:00 UTC (00:00 Algeria time).
-    - cron: '0 23 * * *'
+  # Daily fetch now runs inside the Render server (server.mjs).
+  # This workflow is kept for manual runs only.
   workflow_dispatch:
 
 concurrency:
