@@ -112,10 +112,23 @@
         <div class="kpi"><span>تحليلات AI جديدة اليوم</span><b class="ltr" id="ov-ai-today">—</b></div>
       </div>
       <div class="panel"><h3>اختصارات</h3>
-        <div class="toolbar"><button class="btn primary sm" data-go="matches">تعديل المباريات والنتائج</button><button class="btn sm" data-go="posts">إضافة مقال</button><button class="btn sm" data-go="settings">الإعدادات والنسخ الاحتياطي</button><a class="btn sm" href="../index.html" target="_blank">عرض الموقع</a></div>
+        <div class="toolbar"><button class="btn primary sm" data-go="matches">تعديل المباريات والنتائج</button><button class="btn sm" data-go="posts">إضافة مقال</button><button class="btn sm" data-go="settings">الإعدادات والنسخ الاحتياطي</button><button class="btn sm" id="ov-fetch">جلب البيانات الآن</button><a class="btn sm" href="../index.html" target="_blank">عرض الموقع</a></div>
         <p class="note">ملاحظة: تُحفظ التعديلات في هذا الجهاز. إن كان الخادم متصلاً (Supabase) فتُزامن تلقائياً لتظهر لجميع الزوار. وإلا فاستخدم «تنزيل البيانات» ثم ارفع الملف admin.json (انظر الإعدادات).</p>
       </div>`;
     $$('[data-go]', main).forEach((b) => b.addEventListener('click', () => render(b.dataset.go)));
+    const fb = $('#ov-fetch');
+    if (fb) fb.addEventListener('click', async () => {
+      const token = sessionStorage.getItem('kt_admin_token');
+      if (!token) return toast('أعد الدخول أولاً.');
+      fb.disabled = true; const old = fb.textContent; fb.textContent = 'جاري الجلب…';
+      try {
+        const r = await fetch(API_BASE + 'api/admin-fetch', { method: 'POST', headers: { 'X-Admin-Token': token } });
+        const j = await r.json().catch(() => null);
+        if (r.ok && j && j.ok) toast('بدأ الجلب. انتظر دقيقة ثم حدّث الصفحة.');
+        else toast((j && j.error) || 'تعذّر الجلب.');
+      } catch { toast('تعذّر الاتصال بالخادم.'); }
+      fb.disabled = false; fb.textContent = old;
+    });
     // AI usage counters (saved analyses + new ones generated today in Riyadh time).
     fetch(API_BASE + 'api/ai-analyses', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
       if (!j || !j.ok || !j.stats) return;
