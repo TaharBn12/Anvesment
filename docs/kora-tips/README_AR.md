@@ -30,6 +30,7 @@
 ## أتمتة البيانات
 - الخادم على Render يجلب البيانات بنفسه يومياً (23:00 UTC = 00:00 الجزائر): يشغّل `fetch.mjs day` ثم `build.mjs`.
 - اضبط `FOOTBALL_API_KEY` (أو `FOOTBALL_API_KEYS`) في Environment على Render لتفعيل الجلب التلقائي.
+- (اختياري) `SPORTMONKS_API_KEY` لنتائج SportMonks؛ تُدمج مع LiveScore في `data/results.json`.
 - (اختياري) `FETCH_ON_START=1` لتشغيل جلب عند إقلاع الخادم.
 - لتشغيل جلب يدوي: `POST /api/admin-fetch` مع ترويسة `X-Admin-Token` (بعد تسجيل الدخول).
 - البيانات التي يجلبها الخادم تُحفظ في جدول Supabase `kora_data` بعد كل جلب، وتُستعاد تلقائياً عند إقلاع الخادم (ثم يُعاد البناء) حتى لا تُفقد عند إعادة تشغيل Render.

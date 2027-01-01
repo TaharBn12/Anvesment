@@ -12,6 +12,34 @@ async function fetchResults() {
   const pad = (d) => new Date(Date.parse(d + 'T00:00:00Z')).toISOString().slice(0, 10);
   const list = [...new Set(dates.flatMap((d) => [pad(d), new Date(Date.parse(d + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10)]))];
   const evs = [];
+  // SportMonks results (optional): set SPORTMONKS_API_KEY (or SPORTMONKS_API_KEYS) in env.
+  const smTokens = [process.env.SPORTMONKS_API_KEYS, process.env.SPORTMONKS_API_KEY]
+    .flatMap((s) => String(s || '').split(/[\s,]+/)).filter(Boolean);
+  if (smTokens.length) {
+    const smToken = smTokens[0];
+    for (const d of list) {
+      try {
+        const r = await fetch(`https://api.sportmonks.com/v3/football/fixtures/date/${d}?include=participants;scores`, { headers: { Authorization: smToken, Accept: 'application/json' } });
+        if (!r.ok) throw new Error(`status ${r.status}`);
+        const j = await r.json();
+        for (const f of j.data || []) {
+          const parts = f.participants || [];
+          const home = parts.find((p) => p.meta?.location === 'home')?.name || String(f.name || '').split(' vs ')[0];
+          const away = parts.find((p) => p.meta?.location === 'away')?.name || String(f.name || '').split(' vs ')[1];
+          const cur = (f.scores || []).filter((s) => s.description === 'CURRENT');
+          let h = null, a = null;
+          for (const s of cur) {
+            const loc = s.score?.participant;
+            if (loc === 'home') h = s.score?.goals;
+            if (loc === 'away') a = s.score?.goals;
+          }
+          const ft = Number(f.state_id) === 5 && h != null && a != null;
+          evs.push({ cn: '', sn: 'sportmonks', e: { T1: [{ Nm: home }], T2: [{ Nm: away }], Eps: ft ? 'FT' : 'NS', Tr1: h, Tr2: a } });
+        }
+        console.log(`sportmonks ${d}: ${(j.data || []).length} fixtures`);
+      } catch (e) { console.log(`sportmonks ${d}: ${e.message}`); }
+    }
+  }
   for (const d of list) {
     const r = await fetch(`https://prod-public-api.livescore.com/v1/api/app/date/soccer/${d.replace(/-/g, '')}/0?MD=1`, { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36' } });
     if (!r.ok) throw new Error(`livescore ${d}: ${r.status}`);
