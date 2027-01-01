@@ -36,6 +36,13 @@ p{margin:0 0 8px}
 .icon-btn:hover{background:rgba(255,255,255,.08)}
 .menu-btn{display:none}
 
+/* HadafBet coupon strip (top of homepage) */
+.coupon-strip{background:linear-gradient(90deg,rgba(124,108,255,.18),rgba(224,71,158,.14));border-bottom:1px solid var(--line2)}
+.coupon-inner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px}
+.coupon-txt p{margin:4px 0 0;font-size:13px;color:var(--muted);max-width:620px}
+.coupon-act{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.coupon-code{display:inline-block;max-width:100%;overflow:auto;padding:8px 12px;border-radius:9px;background:rgba(0,0,0,.35);border:1px solid var(--line2);font:700 13px var(--num);color:#fff;white-space:nowrap}
+
 /* buttons */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 20px;border-radius:11px;font:700 14px var(--sans);border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--text);cursor:pointer;transition:.15s;white-space:nowrap}
 .btn:hover{background:rgba(255,255,255,.09)}
