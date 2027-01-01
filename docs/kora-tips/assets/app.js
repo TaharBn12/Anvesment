@@ -694,6 +694,24 @@
     }));
   }
 
+  /* ---------- HadafBet featured coupon (code for bet slip) ---------- */
+  function initCoupon() {
+    const sec = $('#kt-coupon'); if (!sec) return;
+    const codeEl = $('#kt-coupon-code'), copyBtn = $('#kt-coupon-copy'), link = $('#kt-coupon-link');
+    fetch(API_BASE + 'api/coupon', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (!j || !j.ok || !j.code) return;
+      if (codeEl) codeEl.textContent = j.code;
+      if (link && j.url) link.href = j.url;
+      sec.hidden = false;
+      if (copyBtn) copyBtn.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(j.code); toast('نُسخ كود القسيمة'); }
+        catch {
+          try { const t = document.createElement('textarea'); t.value = j.code; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); toast('نُسخ كود القسيمة'); } catch {}
+        }
+      });
+    }).catch(() => {});
+  }
+
   /* ---------- blog extras from admin ---------- */
   function initBlog() {
     const grid = $('#blog-extra'); if (!grid) return;
@@ -707,7 +725,7 @@
 
   document.addEventListener('DOMContentLoaded', async () => {
     await loadBase();
-    initHeader(); initForms(); initTables(); initAllMatches(); initBuilder(); initProgress(); initHitWin(); patchMatch(); initAIPredict(); initBlog();
+    initHeader(); initForms(); initTables(); initAllMatches(); initBuilder(); initProgress(); initHitWin(); patchMatch(); initAIPredict(); initBlog(); initCoupon();
   });
 
   window.KT = { eff, allEff, gradeTip, gradeKey, codeLabel, codeProb, readOV, saveOV, toast, CODES, codeShort };

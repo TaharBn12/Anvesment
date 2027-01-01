@@ -201,6 +201,19 @@ for (const d of [...new Set([...models.values()].map((m) => m.date))]) {
   [...models.values()].filter((m) => m.date === d).sort((a, b) => b.tip.conf - a.tip.conf).slice(0, FREE_COUNT).forEach((m) => { m.free = true; });
 }
 
+/* ---------- featured coupon picks (HadafBet bet slip code) ---------- */
+const couponPicks = (() => {
+  const now = Date.now() / 1000;
+  const all = [...models.values()].filter((m) => m.date === TODAY && !m.res);
+  // Prefer matches that did not start yet, and banker picks first.
+  const rank = (m) => (m.ts > now ? 2 : 0) + (m.banker ? 1 : 0);
+  const list = all.sort((a, b) => rank(b) - rank(a) || b.tip.conf - a.tip.conf).slice(0, 12);
+  return list.map((m) => ({
+    id: m.id, home: m.f.teams.home.name, away: m.f.teams.away.name,
+    homeAr: m.hName, awayAr: m.aName, league: m.lg.raw, tip: m.tip.code, label: m.tip.label, ts: m.ts,
+  }));
+})();
+
 /* ---------- shared layout ---------- */
 const favicon = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#7c6cff"/><stop offset="1" stop-color="#e0479e"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#g)"/><text x="32" y="42" font-size="27" font-weight="900" text-anchor="middle" font-family="Arial" fill="#fff">KT</text></svg>')}`;
 const ico = (d, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -335,6 +348,19 @@ function indexPage() {
 
   const body = `
 <main>
+  <section class="coupon-strip" id="kt-coupon" hidden>
+    <div class="wrap coupon-inner">
+      <div class="coupon-txt">
+        <span class="eyebrow">قسيمة هدف بت · توقعات اليوم المميزة</span>
+        <p>كود قسيمة جاهز من توقعات اليوم المميزة. انسخه ثم ضعه في هدف بت داخل «تحميل قسيمة برمزها».</p>
+      </div>
+      <div class="coupon-act">
+        <code class="coupon-code ltr" id="kt-coupon-code"></code>
+        <button class="btn primary sm" id="kt-coupon-copy" type="button">نسخ الكود</button>
+        <a class="btn sm" id="kt-coupon-link" href="https://taharbn12.github.io/food_app/daily.html" target="_blank" rel="noopener">فتح هدف بت</a>
+      </div>
+    </div>
+  </section>
   <section class="hero">
     <div class="wrap">
       <div class="stat-cards home-record">
@@ -1181,6 +1207,12 @@ function dataJs() {
   return `window.KT_DATA=${JSON.stringify({ today: TODAY, yesterday: YESTERDAY, tomorrow: TOMORROW, freeCount: FREE_COUNT, brand: BRAND, matches })};`;
 }
 
+/* ---------- coupon.json (input for /api/coupon on the server) ---------- */
+function writeCoupon() {
+  const data = { today: TODAY, picks: couponPicks };
+  writeFileSync('data/coupon.json', JSON.stringify(data, null, 1));
+}
+
 /* ---------- write ---------- */
 rmSync('matches', { recursive: true, force: true });
 rmSync('leagues', { recursive: true, force: true });
@@ -1203,6 +1235,7 @@ writeFileSync('signup.html', loginPage(true));
 writeFileSync('blog.html', blogPage());
 writeFileSync('admin.html', adminPage());
 writeFileSync('assets/data.js', dataJs());
+writeCoupon();
 
 const leagueMap = new Map();
 for (const f of fixtures) {
