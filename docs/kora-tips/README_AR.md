@@ -16,6 +16,11 @@
 - إن كان الخادم يعمل، تُزامن التعديلات تلقائياً (Supabase) وتظهر لجميع الزوار.
 - إن لم يكن الخادم متاحاً، تُحفظ التعديلات محلياً (localStorage) ويمكن تصديرها كـ `admin.json`.
 
+## ربط الواجهة بخادم خارجي (Render/Koyeb)
+- عند نشر `server.mjs` على host منفصل، اضبط عنوان API في المتصفح:
+  - `localStorage.setItem('kt_api_base', 'https://your-api.onrender.com/')` (أو عيّن `window.KORA_API_BASE` قبل تحميل السكربت).
+- `data/admin.json` يبقى يُقرأ من الموقع المنشور (static).
+
 ## أتمتة البيانات
 - workflow: `.github/workflows/kora-tips-update.yml` (يومياً 23:00 UTC).
 - أضف Secret `FOOTBALL_API_KEY` في GitHub (Settings → Secrets → Actions).

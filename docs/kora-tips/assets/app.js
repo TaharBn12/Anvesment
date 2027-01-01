@@ -10,11 +10,12 @@
 
   // Published admin data (data/admin.json, exported from the admin panel) + local browser overrides on top.
   const SCRIPT_BASE = (() => { try { return (document.currentScript && document.currentScript.src || location.href).replace(/assets\/[^\/?#]+.*$/, ''); } catch { return ''; } })();
+  const API_BASE = (() => { try { const cfg = (window.KORA_API_BASE || localStorage.getItem('kt_api_base') || '').trim(); if (cfg) return cfg.replace(/\/+$/, '') + '/'; } catch {} return SCRIPT_BASE; })();
   let BASE_OV = null;
   async function loadBase() {
     // Try the live backend first (Supabase-backed overrides), then the published admin.json file.
     try {
-      const r = await fetch(SCRIPT_BASE + 'api/admin-overrides', { cache: 'no-store' });
+      const r = await fetch(API_BASE + 'api/admin-overrides', { cache: 'no-store' });
       if (r.ok) { const j = await r.json(); if (j && j.ok) { BASE_OV = { matches: j.matches || {}, settings: j.settings || {}, posts: j.posts || [] }; return; } }
     } catch {}
     try { const r = await fetch(SCRIPT_BASE + 'data/admin.json', { cache: 'no-store' }); if (r.ok) { const j = await r.json(); if (j && typeof j === 'object') BASE_OV = j; } } catch {}
