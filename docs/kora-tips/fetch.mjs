@@ -147,7 +147,7 @@ async function api(path) {
 const INJURIES_ONLY = process.argv[2] === 'injuries';
 const DAY_MODE = process.argv[2] === 'day';
 const riyadhDate = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
-const TODAY_R = riyadhDate(Date.now()), TOMORROW_R = riyadhDate(Date.now() + 864e5);
+const TODAY_R = riyadhDate(Date.now()), TOMORROW_R = riyadhDate(Date.now() + 864e5), YESTERDAY_R = riyadhDate(Date.now() - 864e5);
 if (DAY_MODE) {
   // Daily refresh: add/update fixtures for today and tomorrow (Riyadh time). Old fixtures are never removed.
   const fixPath = 'data/fixtures.json';
@@ -162,6 +162,24 @@ if (DAY_MODE) {
   }
   writeFileSync(fixPath, JSON.stringify(all));
   console.log(`fixtures.json: ${all.length} fixtures total (old ones kept)`);
+  // Yesterday's final scores from API-Football (keeps old fixture rows untouched, fills data/results.json).
+  try {
+    const resPath = 'data/results.json';
+    const res = existsSync(resPath) ? JSON.parse(readFileSync(resPath, 'utf8')) : {};
+    const j = await api(`/fixtures?date=${YESTERDAY_R}`);
+    const rows = j.response || [];
+    let addedR = 0;
+    for (const f of rows) {
+      const sh = f.fixture?.status?.short;
+      const gh = f.goals?.home, ga = f.goals?.away;
+      if (!['FT', 'AET', 'PEN'].includes(sh) || !Number.isFinite(gh) || !Number.isFinite(ga)) continue;
+      const id = String(f.fixture.id);
+      if (!res[id] || res[id].h !== gh || res[id].a !== ga) addedR++;
+      res[id] = { h: gh, a: ga, status: 'FT' };
+    }
+    writeFileSync(resPath, JSON.stringify(res, null, 1));
+    console.log(`results ${YESTERDAY_R}: ${rows.length} rows, ${addedR} new finished saved, quota ${remText()}`);
+  } catch (e) { console.log('yesterday results failed:', e.message); }
 }
 const fixtures = JSON.parse(readFileSync('data/fixtures.json', 'utf8'));
 
