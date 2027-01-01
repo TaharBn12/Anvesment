@@ -179,7 +179,9 @@ for (const f of fixtures) {
   const hName = teamName(f.teams.home), aName = teamName(f.teams.away);
   const tip = chooseTip(mk, hName, aName);
   const conf = confOf(tip.p);
-  const date = localDate(f.fixture.date), time = localTime(f.fixture.date);
+  const resRaw = results[String(f.fixture.id)];
+  // Use the real match date from results when the API fixture date is off by a day.
+  const date = resRaw && resRaw.date ? resRaw.date : localDate(f.fixture.date), time = localTime(f.fixture.date);
   const pick1 = mk.pH >= mk.pD && mk.pH >= mk.pA ? 'H' : mk.pD >= mk.pA ? 'D' : 'A';
   const top = mk.scores[0];
   models.set(f.fixture.id, {
@@ -190,7 +192,7 @@ for (const f of fixtures) {
     tip: { code: tip.code, p: tip.p, conf, label: LABEL(tip.code, hName, aName), short: SHORT[tip.code] },
     pick1, pick2: mk.over[2.5] >= 0.5 ? 'O25' : 'U25', pick3: mk.btts >= 0.5 ? 'BTTS' : 'BTTSN',
     score: `${top.i}-${top.j}`, banker: conf >= BANKER_MIN, free: false,
-    res: results[String(f.fixture.id)] ? { h: results[String(f.fixture.id)].h, a: results[String(f.fixture.id)].a } : null,
+    res: resRaw ? { h: resRaw.h, a: resRaw.a } : null,
     inj: injuries[String(f.fixture.id)] || [],
   });
 }

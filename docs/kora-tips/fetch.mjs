@@ -12,6 +12,9 @@ async function fetchResults() {
   const pad = (d) => new Date(Date.parse(d + 'T00:00:00Z')).toISOString().slice(0, 10);
   const list = [...new Set(dates.flatMap((d) => [pad(d), new Date(Date.parse(d + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10)]))];
   const evs = [];
+  const riyadhDay = (v) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(v));
+  const riyadhToday = riyadhDay(Date.now());
+  const lsTime = (v) => { const s = String(v || ''); const m = s.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : NaN; };
   // SportMonks results (optional): set SPORTMONKS_API_KEY (or SPORTMONKS_API_KEYS) in env.
   const smTokens = [process.env.SPORTMONKS_API_KEYS, process.env.SPORTMONKS_API_KEY]
     .flatMap((s) => String(s || '').split(/[\s,]+/)).filter(Boolean);
@@ -34,7 +37,7 @@ async function fetchResults() {
             if (loc === 'away') a = s.score?.goals;
           }
           const ft = Number(f.state_id) === 5 && h != null && a != null;
-          evs.push({ cn: '', sn: 'sportmonks', e: { T1: [{ Nm: home }], T2: [{ Nm: away }], Eps: ft ? 'FT' : 'NS', Tr1: h, Tr2: a } });
+          evs.push({ cn: '', sn: 'sportmonks', t: Date.parse(f.starting_at || ''), e: { T1: [{ Nm: home }], T2: [{ Nm: away }], Eps: ft ? 'FT' : 'NS', Tr1: h, Tr2: a } });
         }
         console.log(`sportmonks ${d}: ${(j.data || []).length} fixtures`);
       } catch (e) { console.log(`sportmonks ${d}: ${e.message}`); }
@@ -44,7 +47,7 @@ async function fetchResults() {
     const r = await fetch(`https://prod-public-api.livescore.com/v1/api/app/date/soccer/${d.replace(/-/g, '')}/0?MD=1`, { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36' } });
     if (!r.ok) throw new Error(`livescore ${d}: ${r.status}`);
     const j = await r.json();
-    for (const s of j.Stages || []) for (const e of s.Events || []) evs.push({ cn: s.Cnm, sn: s.Snm, e });
+    for (const s of j.Stages || []) for (const e of s.Events || []) evs.push({ cn: s.Cnm, sn: s.Snm, t: lsTime(e.Esd), e });
   }
   // Team-name aliases where the two providers spell the same club differently.
   const ALIAS = {
@@ -73,19 +76,23 @@ async function fetchResults() {
       for (const v of evs) {
         const ecn = String(v.cn || '').toLowerCase().replace(/[^a-z]/g, '');
         if (cn && ecn && !cn.includes(ecn) && !ecn.includes(cn)) continue;
-        const sc = simStr(hName, v.e.T1?.[0]?.Nm) + simStr(aName, v.e.T2?.[0]?.Nm);
-        if (sc >= 1.2) cand.push({ sc, v });
+        const sh = simStr(hName, v.e.T1?.[0]?.Nm), sa = simStr(aName, v.e.T2?.[0]?.Nm);
+        const sc = sh + sa;
+        if (sh >= 0.5 && sa >= 0.5 && sc >= 1.2) cand.push({ sc, v });
       }
       cand.sort((p, q) => q.sc - p.sc);
       if (cand.length && (!cand[1] || cand[1].sc < cand[0].sc)) hit = cand[0].v;
     }
-    if (!hit) { missing.push(id); continue; }
+    if (!hit) { if (riyadhDay(x.fixture.date) >= riyadhToday) delete out[id]; missing.push(id); continue; }
     const e = hit.e;
     if (e.Eps === 'FT' && Number.isFinite(Number(e.Tr1)) && Number.isFinite(Number(e.Tr2)) && e.Tr1 !== undefined && e.Tr2 !== undefined && e.Tr1 !== null && e.Tr2 !== null) {
       const rec = { h: Number(e.Tr1), a: Number(e.Tr2), status: 'FT' };
-      if (!out[id] || out[id].h !== rec.h || out[id].a !== rec.a) added++;
+      // If the real kickoff (from the results source) falls on a different Riyadh day than the API fixture date, keep the real date.
+      const evDay = Number.isFinite(hit.t) ? riyadhDay(hit.t) : '';
+      if (evDay && evDay !== riyadhDay(x.fixture.date)) rec.date = evDay;
+      if (!out[id] || out[id].h !== rec.h || out[id].a !== rec.a || out[id].date !== rec.date) added++;
       out[id] = rec;
-    } else pending++;
+    } else { if (riyadhDay(x.fixture.date) >= riyadhToday) delete out[id]; pending++; }
   }
   writeFileSync(outPath, JSON.stringify(out, null, 1));
   console.log(`results: ${Object.keys(out).length} finished saved (${added} new), ${pending} not finished, ${missing.length} without a source match.`);

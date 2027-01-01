@@ -124,6 +124,12 @@
       try {
         const r = await fetch(API_BASE + 'api/admin-fetch', { method: 'POST', headers: { 'X-Admin-Token': token } });
         const j = await r.json().catch(() => null);
+        if (r.status === 401) {
+          sessionStorage.removeItem(SESSION); sessionStorage.removeItem('kt_admin_token');
+          toast('انتهت الجلسة. سجّل الدخول من جديد.');
+          setTimeout(() => location.reload(), 1200);
+          fb.disabled = false; fb.textContent = old; return;
+        }
         if (r.ok && j && j.ok) toast('بدأ الجلب. انتظر دقيقة ثم حدّث الصفحة.');
         else toast((j && j.error) || 'تعذّر الجلب.');
       } catch { toast('تعذّر الاتصال بالخادم.'); }
