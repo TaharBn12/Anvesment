@@ -16,10 +16,16 @@
 - إن كان الخادم يعمل، تُزامن التعديلات تلقائياً (Supabase) وتظهر لجميع الزوار.
 - إن لم يكن الخادم متاحاً، تُحفظ التعديلات محلياً (localStorage) ويمكن تصديرها كـ `admin.json`.
 
-## ربط الواجهة بخادم خارجي (Render/Koyeb)
-- عند نشر `server.mjs` على host منفصل، اضبط عنوان API في المتصفح:
+## نشر على Render (استضافة واحدة)
+- هذا المشروع مصمم للعمل على Render كخدمة ويب واحدة: `server.mjs` يخدم الواجهة (static) والـ API معاً (same-origin).
+- أنشئ Web Service على Render: Root Directory `docs/kora-tips`، Start Command `node server.mjs`، Health Check `/api/health`.
+- اضبط متغيرات البيئة في لوحة Render: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, (اختياري) `AI_API_KEY`.
+- لا حاجة لـ `kt_api_base`: الواجهة تستخدم same-origin تلقائياً.
+- Blueprints: ملف `render.yaml` في جذر المستودع.
+
+## (اختياري) ربط الواجهة بخادم خارجي
+- إن نشرت `server.mjs` على host منفصل، اضبط عنوان API في المتصفح:
   - `localStorage.setItem('kt_api_base', 'https://your-api.onrender.com/')` (أو عيّن `window.KORA_API_BASE` قبل تحميل السكربت).
-- `data/admin.json` يبقى يُقرأ من الموقع المنشور (static).
 
 ## أتمتة البيانات
 - workflow: `.github/workflows/kora-tips-update.yml` (يومياً 23:00 UTC).
