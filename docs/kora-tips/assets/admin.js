@@ -114,6 +114,9 @@
       <div class="panel"><h3>اختصارات</h3>
         <div class="toolbar"><button class="btn primary sm" data-go="matches">تعديل المباريات والنتائج</button><button class="btn sm" data-go="posts">إضافة مقال</button><button class="btn sm" data-go="settings">الإعدادات والنسخ الاحتياطي</button><button class="btn sm" id="ov-fetch">جلب البيانات الآن</button><a class="btn sm" href="../index.html" target="_blank">عرض الموقع</a></div>
         <p class="note">ملاحظة: تُحفظ التعديلات في هذا الجهاز. إن كان الخادم متصلاً (Supabase) فتُزامن تلقائياً لتظهر لجميع الزوار. وإلا فاستخدم «تنزيل البيانات» ثم ارفع الملف admin.json (انظر الإعدادات).</p>
+      </div>
+      <div class="panel"><h3>التحديث التلقائي للنتائج (كل دقيقتين)</h3>
+        <p class="note" id="ov-results-info">جاري التحقق…</p>
       </div>`;
     $$('[data-go]', main).forEach((b) => b.addEventListener('click', () => render(b.dataset.go)));
     const fb = $('#ov-fetch');
@@ -141,6 +144,24 @@
       const a = $('#ov-ai-total'), b = $('#ov-ai-today');
       if (a) a.textContent = j.stats.total; if (b) b.textContent = j.stats.today;
     }).catch(() => {});
+    // Auto results refresh status (from /api/health), refreshed every 15s.
+    const showResults = async () => {
+      const el = $('#ov-results-info'); if (!el) return;
+      try {
+        const r = await fetch(API_BASE + 'api/health', { cache: 'no-store' });
+        const j = await r.json();
+        const s = j && j.fetch && j.fetch.results_last;
+        if (!s || !s.started_at) { el.textContent = 'لا يوجد تحديث بعد منذ تشغيل الخادم.'; return; }
+        const fmt = (x) => { const d = new Date(x); return isNaN(d) ? '—' : d.toLocaleString('ar-DZ', { hour12: false }); };
+        const running = j.fetch.results_running;
+        const st = running ? 'يعمل الآن' : (s.ok === true ? 'نجح ✓' : s.ok === false ? 'فشل ✗' : 'قيد التشغيل');
+        el.innerHTML = `آخر تحديث: <b class="ltr">${esc(fmt(s.started_at))}</b> — الحالة: <b>${st}</b>` +
+          (s.finished_at ? ` — انتهى: <span class="ltr">${esc(fmt(s.finished_at))}</span>` : '') +
+          (s.ok === false && s.message ? `<br>سبب الفشل: ${esc(s.message)}` : '');
+      } catch { el.textContent = 'تعذّر الاتصال بالخادم.'; }
+    };
+    showResults();
+    resultsPoll = setInterval(showResults, 15000);
   }
   function grade(code, res) {
     const mm = String(res).match(/(\d+)\s*[-:]\s*(\d+)/); if (!mm) return null;
@@ -426,7 +447,9 @@
   }
 
   /* ---------- router ---------- */
+  let resultsPoll = null;
   function render(tab) {
+    if (resultsPoll) { clearInterval(resultsPoll); resultsPoll = null; }
     $$('.admin-side button[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     if (tab === 'matches') matchesView();
     else if (tab === 'posts') postsView();
