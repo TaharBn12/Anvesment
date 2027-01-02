@@ -41,6 +41,9 @@ p{margin:0 0 8px}
 .coupon-inner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px}
 .coupon-txt p{margin:4px 0 0;font-size:13px;color:var(--muted);max-width:620px}
 .coupon-act{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.coupon-picks{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted)}
+.coupon-picks li{white-space:nowrap}
+.coupon-picks b{color:var(--txt);font-weight:700}
 .coupon-code{display:inline-block;max-width:100%;overflow:auto;padding:8px 12px;border-radius:9px;background:rgba(0,0,0,.35);border:1px solid var(--line2);font:700 13px var(--num);color:#fff;white-space:nowrap}
 
 /* buttons */

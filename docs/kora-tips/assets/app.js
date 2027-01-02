@@ -701,6 +701,10 @@
     fetch(API_BASE + 'api/coupon', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
       if (!j || !j.ok || !j.code) return;
       if (codeEl) codeEl.textContent = j.code;
+      const picksEl = $('#kt-coupon-picks');
+      if (picksEl && Array.isArray(j.picks)) {
+        picksEl.innerHTML = j.picks.map((p) => `<li><b>${esc(p.home)} × ${esc(p.away)}</b> — ${esc(p.label)} <span class="odd on ltr">${Number(p.odds || 0).toFixed(2)}</span></li>`).join('');
+      }
       if (link && j.url) link.href = j.url;
       sec.hidden = false;
       if (copyBtn) copyBtn.addEventListener('click', async () => {

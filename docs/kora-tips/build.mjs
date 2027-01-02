@@ -202,15 +202,16 @@ for (const d of [...new Set([...models.values()].map((m) => m.date))]) {
 }
 
 /* ---------- featured coupon picks (HadafBet bet slip code) ---------- */
+// The featured coupon: today's and tomorrow's banker picks (conf >= BANKER_MIN) that did not start yet.
 const couponPicks = (() => {
   const now = Date.now() / 1000;
-  const all = [...models.values()].filter((m) => m.date === TODAY && !m.res);
-  // Prefer matches that did not start yet, and banker picks first.
-  const rank = (m) => (m.ts > now ? 2 : 0) + (m.banker ? 1 : 0);
-  const list = all.sort((a, b) => rank(b) - rank(a) || b.tip.conf - a.tip.conf).slice(0, 12);
+  const list = [...models.values()]
+    .filter((m) => (m.date === TODAY || m.date === TOMORROW) && m.banker && !m.res && m.ts > now)
+    .sort((a, b) => b.tip.conf - a.tip.conf || a.ts - b.ts)
+    .slice(0, 12);
   return list.map((m) => ({
     id: m.id, home: m.f.teams.home.name, away: m.f.teams.away.name,
-    homeAr: m.hName, awayAr: m.aName, league: m.lg.raw, tip: m.tip.code, label: m.tip.label, ts: m.ts,
+    homeAr: m.hName, awayAr: m.aName, league: m.lg.raw, tip: m.tip.code, label: m.tip.label, conf: m.tip.conf, ts: m.ts,
   }));
 })();
 
@@ -351,8 +352,9 @@ function indexPage() {
   <section class="coupon-strip" id="kt-coupon" hidden>
     <div class="wrap coupon-inner">
       <div class="coupon-txt">
-        <span class="eyebrow">قسيمة هدف بت · توقعات اليوم المميزة</span>
-        <p>كود قسيمة جاهز من توقعات اليوم المميزة. انسخه ثم ضعه في هدف بت داخل «تحميل قسيمة برمزها».</p>
+        <span class="eyebrow">قسيمة اليوم المميزة · هدف بت</span>
+        <p>كود قسيمة جاهز من التوقعات المميزة القادمة. انسخه ثم ضعه في هدف بت داخل «تحميل قسيمة برمزها».</p>
+        <ul class="coupon-picks" id="kt-coupon-picks"></ul>
       </div>
       <div class="coupon-act">
         <code class="coupon-code ltr" id="kt-coupon-code"></code>
