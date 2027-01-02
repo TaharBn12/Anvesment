@@ -203,16 +203,27 @@ for (const d of [...new Set([...models.values()].map((m) => m.date))]) {
 
 /* ---------- featured coupon picks (HadafBet bet slip code) ---------- */
 // The featured coupon: today's and tomorrow's banker picks (conf >= BANKER_MIN) that did not start yet.
+const couponItem = (m) => ({
+  id: m.id, home: m.f.teams.home.name, away: m.f.teams.away.name,
+  homeAr: m.hName, awayAr: m.aName, league: m.lg.raw, tip: m.tip.code, label: m.tip.label, conf: m.tip.conf, ts: m.ts,
+});
 const couponPicks = (() => {
   const now = Date.now() / 1000;
-  const list = [...models.values()]
+  return [...models.values()]
     .filter((m) => (m.date === TODAY || m.date === TOMORROW) && m.banker && !m.res && m.ts > now)
     .sort((a, b) => b.tip.conf - a.tip.conf || a.ts - b.ts)
-    .slice(0, 12);
-  return list.map((m) => ({
-    id: m.id, home: m.f.teams.home.name, away: m.f.teams.away.name,
-    homeAr: m.hName, awayAr: m.aName, league: m.lg.raw, tip: m.tip.code, label: m.tip.label, conf: m.tip.conf, ts: m.ts,
-  }));
+    .slice(0, 12)
+    .map(couponItem);
+})();
+// Weekly coupon: the banker picks of the next 7 days (upcoming only).
+const WEEK_END = addDays(TODAY, 7);
+const weeklyPicks = (() => {
+  const now = Date.now() / 1000;
+  return [...models.values()]
+    .filter((m) => m.date >= TODAY && m.date <= WEEK_END && m.banker && !m.res && m.ts > now)
+    .sort((a, b) => b.tip.conf - a.tip.conf || a.ts - b.ts)
+    .slice(0, 16)
+    .map(couponItem);
 })();
 
 /* ---------- shared layout ---------- */
@@ -352,14 +363,31 @@ function indexPage() {
   <section class="coupon-strip" id="kt-coupon" hidden>
     <div class="wrap coupon-inner">
       <div class="coupon-txt">
-        <span class="eyebrow">قسيمة اليوم المميزة · هدف بت</span>
-        <p>كود قسيمة جاهز من التوقعات المميزة القادمة. انسخه ثم ضعه في هدف بت داخل «تحميل قسيمة برمزها».</p>
+        <div class="coupon-top">
+          <span class="eyebrow">قسيمة اليوم المميزة · هدف بت</span>
+          <span class="coupon-badge" id="kt-coupon-new" hidden>جديد</span>
+          <span class="coupon-upd" id="kt-coupon-updated"></span>
+          <button class="coupon-refresh" id="kt-coupon-refresh" type="button" title="حدّث القسيمة" aria-label="حدّث القسيمة">↻</button>
+        </div>
+        <div class="coupon-tabs" role="tablist">
+          <button type="button" class="on" data-coupon-tab="daily">قسيمة اليوم</button>
+          <button type="button" data-coupon-tab="weekly">قسيمة الأسبوع</button>
+        </div>
+        <p id="kt-coupon-desc">كود قسيمة جاهز من التوقعات المميزة القادمة. انسخه ثم ضعه في هدف بت داخل «تحميل قسيمة برمزها».</p>
         <ul class="coupon-picks" id="kt-coupon-picks"></ul>
+        <div class="coupon-stats" id="kt-coupon-stats"></div>
+        <div class="coupon-history" id="kt-coupon-history" hidden></div>
       </div>
       <div class="coupon-act">
         <code class="coupon-code ltr" id="kt-coupon-code"></code>
-        <button class="btn primary sm" id="kt-coupon-copy" type="button">نسخ الكود</button>
-        <a class="btn sm" id="kt-coupon-link" href="https://taharbn12.github.io/food_app/daily.html" target="_blank" rel="noopener">فتح هدف بت</a>
+        <div class="coupon-btns">
+          <button class="btn primary sm" id="kt-coupon-copy" type="button">نسخ الكود</button>
+          <a class="btn sm" id="kt-coupon-link" href="https://taharbn12.github.io/food_app/daily.html" target="_blank" rel="noopener">فتح في هدف بت</a>
+          <button class="btn sm" id="kt-coupon-wa" type="button">واتساب</button>
+          <button class="btn sm" id="kt-coupon-share" type="button">مشاركة</button>
+          <button class="btn sm" id="kt-coupon-qr-btn" type="button">رمز QR</button>
+        </div>
+        <div class="coupon-qr" id="kt-coupon-qr" hidden><img id="kt-coupon-qr-img" alt="رمز QR للقسيمة" width="180" height="180"></div>
       </div>
     </div>
   </section>
@@ -1211,7 +1239,7 @@ function dataJs() {
 
 /* ---------- coupon.json (input for /api/coupon on the server) ---------- */
 function writeCoupon() {
-  const data = { today: TODAY, picks: couponPicks };
+  const data = { today: TODAY, picks: couponPicks, weekly: weeklyPicks };
   writeFileSync('data/coupon.json', JSON.stringify(data, null, 1));
 }
 

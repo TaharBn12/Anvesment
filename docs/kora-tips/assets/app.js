@@ -697,23 +697,134 @@
   /* ---------- HadafBet featured coupon (code for bet slip) ---------- */
   function initCoupon() {
     const sec = $('#kt-coupon'); if (!sec) return;
-    const codeEl = $('#kt-coupon-code'), copyBtn = $('#kt-coupon-copy'), link = $('#kt-coupon-link');
-    fetch(API_BASE + 'api/coupon', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
-      if (!j || !j.ok || !j.code) return;
-      if (codeEl) codeEl.textContent = j.code;
-      const picksEl = $('#kt-coupon-picks');
-      if (picksEl && Array.isArray(j.picks)) {
-        picksEl.innerHTML = j.picks.map((p) => `<li><b>${esc(p.home)} × ${esc(p.away)}</b> — ${esc(p.label)} <span class="odd on ltr">${Number(p.odds || 0).toFixed(2)}</span></li>`).join('');
+    const codeEl = $('#kt-coupon-code'), picksEl = $('#kt-coupon-picks'), statsEl = $('#kt-coupon-stats');
+    const copyBtn = $('#kt-coupon-copy'), link = $('#kt-coupon-link'), waBtn = $('#kt-coupon-wa'), shareBtn = $('#kt-coupon-share');
+    const qrBtn = $('#kt-coupon-qr-btn'), qrBox = $('#kt-coupon-qr'), qrImg = $('#kt-coupon-qr-img');
+    const refreshBtn = $('#kt-coupon-refresh'), newBadge = $('#kt-coupon-new'), updEl = $('#kt-coupon-updated');
+    const histEl = $('#kt-coupon-history'), descEl = $('#kt-coupon-desc');
+    const tabs = $$('[data-coupon-tab]', sec);
+    if (!codeEl || !picksEl) return;
+    const SEEN_KEY = 'kt_coupon_seen';
+    const BRAND_TXT = 'قسيمة ' + (D.brand || 'KORA TIPS') + ' المميزة';
+    const SITE = 'https://taharbn12.github.io/food_app/daily.html';
+    const DESC = {
+      daily: 'كود قسيمة جاهز من التوقعات المميزة القادمة. انسخه أو افتحه في هدف بت مباشة.',
+      weekly: 'أقوى التوقعات المميزة للسبعة أيام القادمة في كود واحد.',
+    };
+    let data = null, tab = 'daily', busy = false, lastLoad = 0;
+
+    const cur = () => {
+      if (!data) return null;
+      if (data.daily || data.weekly) return (tab === 'daily' ? data.daily : data.weekly) || data.daily || data.weekly || null;
+      return data;
+    };
+    const fmtOdd = (x) => (isFinite(x) && x > 0 ? Number(x).toFixed(2) : '—');
+    const whenTxt = (ts) => {
+      const ms = Number(ts) * 1000 - Date.now();
+      if (!isFinite(ms) || !ts) return '';
+      if (ms <= 0) return 'بدأت';
+      const m = Math.round(ms / 60000), h = Math.floor(m / 60), d = Math.floor(h / 24);
+      if (d >= 1) return 'بعد ' + d + ' يوم' + (h % 24 ? ' ' + (h % 24) + ' س' : '');
+      if (h >= 1) return 'بعد ' + h + ' س' + (m % 60 ? ' ' + (m % 60) + ' د' : '');
+      return 'بعد ' + Math.max(1, m) + ' د';
+    };
+    const slipUrl = () => {
+      const c = cur(); if (!c || !c.code) return '';
+      const base = c.url || (data && data.url) || SITE;
+      return base + (base.includes('?') ? '&' : '?') + 'code=' + encodeURIComponent(c.code);
+    };
+    const shareText = () => {
+      const c = cur(); if (!c || !c.code) return '';
+      const lines = (c.picks || []).map((p) => `• ${p.home} × ${p.away} — ${p.label} (${fmtOdd(p.odds)})`);
+      return [BRAND_TXT, ...lines, 'كود هدف بت: ' + c.code, slipUrl()].join('\n');
+    };
+    async function copyText(txt, msg) {
+      try { await navigator.clipboard.writeText(txt); toast(msg); }
+      catch { try { const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); toast(msg); } catch {} }
+    }
+
+    function render() {
+      if (!data) return;
+      const c = cur();
+      tabs.forEach((b) => b.classList.toggle('on', b.dataset.couponTab === tab));
+      if (descEl) descEl.textContent = DESC[tab] || DESC.daily;
+      codeEl.textContent = c && c.code ? c.code : '—';
+      const list = c && Array.isArray(c.picks) ? c.picks : [];
+      picksEl.innerHTML = list.length
+        ? list.map((p) => `<li><b>${esc(p.home)} × ${esc(p.away)}</b> — ${esc(p.label)} <span class="odd on ltr">${fmtOdd(p.odds)}</span><span class="coupon-when" data-ts="${Number(p.ts) || 0}">${esc(whenTxt(p.ts))}</span></li>`).join('')
+        : `<li class="coupon-none">${esc((c && c.error) || 'لا توجد اختيارات حالياً.')}</li>`;
+      if (statsEl) {
+        const s = c && c.stats;
+        statsEl.innerHTML = s && s.count
+          ? `<span>عدد الاختيارات <b class="ltr">${s.count}</b></span><span>متوسط الثقة <b class="ltr">${Number(s.avg_conf).toFixed(1)}</b></span><span>المضاعف <b class="ltr">×${fmtOdd(s.total_odds)}</b></span><span>الاحتمال المركّب <b class="ltr">${Number(s.chance).toFixed(1)}%</b></span>`
+          : '';
       }
-      if (link && j.url) link.href = j.url;
-      sec.hidden = false;
-      if (copyBtn) copyBtn.addEventListener('click', async () => {
-        try { await navigator.clipboard.writeText(j.code); toast('نُسخ كود القسيمة'); }
-        catch {
-          try { const t = document.createElement('textarea'); t.value = j.code; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); toast('نُسخ كود القسيمة'); } catch {}
+      const u = slipUrl();
+      if (link) { if (u) link.href = u; else link.removeAttribute('href'); }
+      if (qrImg) qrImg.src = u ? 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=' + encodeURIComponent(u) : '';
+      if (updEl && data.updated_at) {
+        try { const d = new Date(data.updated_at); updEl.textContent = 'آخر تحديث ' + d.toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' }); } catch {}
+      }
+      if (histEl) {
+        const hist = tab === 'daily' && Array.isArray(data.history) ? data.history : [];
+        histEl.hidden = !hist.length;
+        histEl.innerHTML = hist.length
+          ? '<span class="coupon-hist-title">قسائم سابقة</span>' + hist.slice(0, 5).map((h) => `<span class="coupon-hist-day"><b class="ltr">${esc(h.date)}</b> فاز <b>${h.won}</b> · خسر <b>${h.lost}</b>${h.pending ? ' · قيد الانتظار <b>' + h.pending + '</b>' : ''}</span>`).join('')
+          : '';
+      }
+    }
+
+    async function load(fresh) {
+      if (busy) return;
+      busy = true; lastLoad = Date.now();
+      if (refreshBtn) { refreshBtn.disabled = true; refreshBtn.classList.add('spin'); }
+      try {
+        const r = await fetch(API_BASE + 'api/coupon' + (fresh ? '?fresh=1' : ''), { cache: 'no-store' });
+        const j = r.ok ? await r.json() : null;
+        const anyOk = j && (j.ok || (j.daily && j.daily.ok) || (j.weekly && j.weekly.ok));
+        if (anyOk) {
+          const had = data;
+          data = j;
+          if ((!j.daily || !j.daily.ok) && j.weekly && j.weekly.ok) tab = 'weekly';
+          const sig = (j.daily && j.daily.code || '') + '|' + (j.weekly && j.weekly.code || '');
+          let seen = ''; try { seen = localStorage.getItem(SEEN_KEY) || ''; } catch {}
+          const changed = !!seen && seen !== sig;
+          if (seen !== sig) { try { localStorage.setItem(SEEN_KEY, sig); } catch {} }
+          if (changed) {
+            if (newBadge) newBadge.hidden = false;
+            if (had) toast('تحدّثت القسيمة المميزة');
+          }
+          sec.hidden = false;
+          render();
         }
+      } catch {}
+      finally { busy = false; if (refreshBtn) { refreshBtn.disabled = false; refreshBtn.classList.remove('spin'); } }
+    }
+
+    // Countdown per pick; when any pick starts, fetch a fresh coupon.
+    setInterval(() => {
+      if (!data) return;
+      let started = false;
+      $$('.coupon-when', picksEl).forEach((el) => {
+        const ts = Number(el.dataset.ts) || 0;
+        if (ts && ts * 1000 <= Date.now()) started = true;
+        el.textContent = whenTxt(ts);
       });
-    }).catch(() => {});
+      if (started && Date.now() - lastLoad > 25000) load(true);
+    }, 30000);
+
+    tabs.forEach((b) => b.addEventListener('click', () => { tab = b.dataset.couponTab === 'weekly' ? 'weekly' : 'daily'; render(); }));
+    if (copyBtn) copyBtn.addEventListener('click', () => { const c = cur(); if (c && c.code) copyText(c.code, 'نُسخ كود القسيمة'); });
+    if (waBtn) waBtn.addEventListener('click', () => { const t = shareText(); if (t) window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank', 'noopener'); });
+    if (shareBtn) shareBtn.addEventListener('click', async () => {
+      const t = shareText(); if (!t) return;
+      if (navigator.share) { try { await navigator.share({ title: BRAND_TXT, text: t, url: slipUrl() }); return; } catch {} }
+      copyText(t, 'نُسخ نص القسيمة');
+    });
+    if (qrBtn && qrBox) qrBtn.addEventListener('click', () => { qrBox.hidden = !qrBox.hidden; });
+    if (refreshBtn) refreshBtn.addEventListener('click', () => load(true));
+
+    load(true);
   }
 
   /* ---------- blog extras from admin ---------- */
