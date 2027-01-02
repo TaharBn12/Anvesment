@@ -28,8 +28,36 @@ const daysLeft = (endAt) => Math.max(0, Math.ceil((new Date(endAt).getTime() - D
 const RES_LABELS = { pending: 'قيد الانتظار', won: 'رابح', lost: 'خاسر', void: 'ملغى' };
 const ROLE_LABELS = { user: 'مستخدم عادي', tipster: 'متوقع', admin: 'مشرف' };
 
+/* ---------- icons (one stroke set) ---------- */
+const ICONS = {
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>',
+  heart: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+  trash: '<path d="M4 7h16M9 4h6v3M6 7l1 13h10l1-13"/>',
+  edit: '<path d="M4 20h4l10-10-4-4L4 16v4z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  doc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+  chart: '<path d="M4 19V5M4 19h16M8 15l4-5 3 3 4-6"/>',
+  target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
+  calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4.5a4 4 0 0 1 0 7M22 21a7 7 0 0 0-4-6.3"/>',
+  send: '<path d="M21 3L3 10l7 3 3 7 8-17z"/>',
+  save: '<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/>',
+};
+function icon(name, cls = '') {
+  return `<svg class="icon ${cls}" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+}
+
 function visBadge(vis) {
-  return vis === 'premium' ? '<span class="badge premium">🔒 مميزة</span>' : '<span class="badge free">🌍 مجانية</span>';
+  return vis === 'premium'
+    ? `<span class="badge premium">${icon('lock')} مميزة</span>`
+    : `<span class="badge free">${icon('globe')} مجانية</span>`;
 }
 function resBadge(r) {
   return `<span class="res res-${esc(r)}">${esc(RES_LABELS[r] || r)}</span>`;
@@ -187,13 +215,13 @@ function slipCard(s) {
       <span><b>${esc(s.pickCount)}</b> توقع</span>
       <span>المعامل <b>${fmtOdds(s.totalOdds)}</b></span>
     </div>
-    ${s.locked ? '<div class="locked-strip">🔒 ورقة مميزة — اشترك لفتح التوقعات</div>' : preview}
+    ${s.locked ? `<div class="locked-strip">${icon('lock')} ورقة مميزة — اشترك لفتح التوقعات</div>` : preview}
     <footer class="slip-foot">
       <a class="author-mini" href="#/tipster/${esc(a.id)}">
         ${avatarHtml(a, 'sm')}
         <span><b>${esc(a.displayName)}</b><small>${a.stats.winRate != null ? `${esc(a.stats.winRate)}% نجاح` : 'متوقع'}</small></span>
       </a>
-      <span class="like-chip">❤ ${esc(s.likeCount)}</span>
+      <span class="like-chip">${icon('heart')} ${esc(s.likeCount)}</span>
     </footer>
   </article>`;
 }
@@ -232,7 +260,7 @@ function tipsterMini(t) {
 
 function activatePanelHtml() {
   return `<section class="panel center-panel">
-    <div class="big-emoji">📈</div>
+    <div class="big-emoji">${icon('chart', 'icon-xl')}</div>
     <h1>فعّل حسابك كمتوقع</h1>
     <p class="muted">كمتوقع تستطيع إنشاء أوراق (مجانية أو مميزة)، متابعة إحصائياتك، واستقبال اشتراكات وأكواد برومو خاصة بك.</p>
     <button class="btn btn-gold" id="btn-become" type="button">تفعيل حساب المتوقع</button>
@@ -246,7 +274,7 @@ function bindBecome(root = document) {
     try {
       const d = await api('/me/become-tipster', { method: 'POST', body: {} });
       state.me = d.user;
-      toast('تم تفعيل حساب المتوقع 🎉');
+      toast('تم تفعيل حساب المتوقع.');
       route({ scroll: false });
     } catch (e) {
       toast(e.message, 'err');
@@ -288,8 +316,8 @@ document.addEventListener('click', async (e) => {
       l.classList.toggle('liked', d.liked);
       const c = qs('.like-count', l);
       if (c) c.textContent = d.likeCount;
-      else l.innerHTML = `❤ <span class="like-count">${d.likeCount}</span>`;
-      toast(d.liked ? 'أعجبتك الورقة ❤' : 'أُلغي الإعجاب.');
+      else l.innerHTML = `${icon('heart')} <span class="like-count">${d.likeCount}</span>`;
+      toast(d.liked ? 'أعجبتك الورقة.' : 'أُلغي الإعجاب.');
     } catch (err) {
       toast(err.message, 'err');
       if (err.status === 401) requireLogin();
@@ -321,12 +349,12 @@ async function pageHome(app, query) {
   app.innerHTML = `
   <section class="hero">
     <div class="hero-copy">
-      <span class="eyebrow">⚽ منصة المتوقعين</span>
-      <h1>توقعات من صنّاع حقيقيين.<br><span class="grad">اشترك عند من تثق به.</span></h1>
+      <span class="eyebrow">منصة المتوقعين</span>
+      <h1>توقعات من صنّاع حقيقيين.<br>اشترك عند من تثق به.</h1>
       <p>تابع المتوقعين، اقرأ أوراقهم المجانية، وافتح الأوراق المميزة باشتراك يخص صاحب التوقعات فقط — بكود برومو أو دفع يدوي.</p>
       <div class="hero-actions">
         <a class="btn btn-primary" href="#/tipsters">استكشف المتوقعين</a>
-        ${canCreate ? '<a class="btn btn-gold" href="#/create">أنشئ ورقة</a>' : '<a class="btn btn-gold" href="#/signup">كن متوقعاً</a>'}
+        ${canCreate ? '<a class="btn btn-ghost" href="#/create">أنشئ ورقة</a>' : '<a class="btn btn-ghost" href="#/signup">كن متوقعاً</a>'}
       </div>
     </div>
     <div class="hero-stats">
@@ -343,7 +371,7 @@ async function pageHome(app, query) {
         <div class="chips">
           <a class="chip ${filter === 'all' ? 'active' : ''}" href="${homeHref('all', sort, q)}">الكل</a>
           <a class="chip ${filter === 'free' ? 'active' : ''}" href="${homeHref('free', sort, q)}">مجانية</a>
-          <a class="chip ${filter === 'premium' ? 'active' : ''}" href="${homeHref('premium', sort, q)}">مميزة 🔒</a>
+          <a class="chip ${filter === 'premium' ? 'active' : ''}" href="${homeHref('premium', sort, q)}">مميزة</a>
         </div>
         <div class="feed-tools">
           <form id="feed-search" class="search-form">
@@ -356,7 +384,7 @@ async function pageHome(app, query) {
         </div>
       </div>
       <h2 class="section-title">أحدث الأوراق ${q ? `— نتائج «${esc(q)}»` : ''}</h2>
-      ${feed.slips.length ? `<div class="slip-grid">${feed.slips.map(slipCard).join('')}</div>` : `<div class="empty panel"><div class="empty-icon">🗒️</div><h3>لا توجد أوراق بعد</h3><p>${q ? 'جرّب بحثاً آخر.' : 'كن أول متوقع ينشر ورقة على المنصة.'}</p>${!q ? '<a class="btn btn-primary" href="#/signup">ابدأ كمتوقع</a>' : ''}</div>`}
+      ${feed.slips.length ? `<div class="slip-grid">${feed.slips.map(slipCard).join('')}</div>` : `<div class="empty panel"><div class="empty-icon">${icon('doc', 'icon-xl')}</div><h3>لا توجد أوراق بعد</h3><p>${q ? 'جرّب بحثاً آخر.' : 'كن أول متوقع ينشر ورقة على المنصة.'}</p>${!q ? '<a class="btn btn-primary" href="#/signup">ابدأ كمتوقع</a>' : ''}</div>`}
     </section>
     <aside class="feed-side">
       <h2 class="section-title">أبرز المتوقعين</h2>
@@ -397,7 +425,7 @@ async function pageTipsters(app, query) {
       ${sorts.map(([k, label]) => `<a class="chip chip-sm ${sort === k ? 'active' : ''}" href="${href(k, q)}">${label}</a>`).join('')}
     </div>
   </div>
-  ${data.tipsters.length ? `<div class="tipster-grid">${data.tipsters.map(tipsterCard).join('')}</div>` : `<div class="empty panel"><div class="empty-icon">🎯</div><h3>لا يوجد متوقعون</h3><p>${q ? 'جرّب بحثاً آخر.' : 'أول متوقع سيظهر هنا فور التسجيل.'}</p><a class="btn btn-primary" href="#/signup">أضف نفسك كمتوقع</a></div>`}`;
+  ${data.tipsters.length ? `<div class="tipster-grid">${data.tipsters.map(tipsterCard).join('')}</div>` : `<div class="empty panel"><div class="empty-icon">${icon('target', 'icon-xl')}</div><h3>لا يوجد متوقعون</h3><p>${q ? 'جرّب بحثاً آخر.' : 'أول متوقع سيظهر هنا فور التسجيل.'}</p><a class="btn btn-primary" href="#/signup">أضف نفسك كمتوقع</a></div>`}`;
   qs('#tp-search').addEventListener('submit', (e) => {
     e.preventDefault();
     location.hash = href(sort, qs('#tp-q').value.trim());
@@ -416,10 +444,10 @@ async function pageTipster(app, id) {
   let subBanner = '';
   if (sub && sub.active) {
     subLabel = 'اشتراكك فعّال ✓';
-    subBanner = `<div class="notice ok">✓ اشتراكك عند ${esc(p.displayName)} فعّال حتى ${fdate(sub.endAt)} (متبقٍ ${daysLeft(sub.endAt)} يوم).</div>`;
+    subBanner = `<div class="notice ok">اشتراكك عند ${esc(p.displayName)} فعّال حتى ${fdate(sub.endAt)} (متبقٍ ${daysLeft(sub.endAt)} يوم).</div>`;
   } else if (sub && sub.status === 'pending') {
     subLabel = 'طلبك قيد المراجعة';
-    subBanner = `<div class="notice warn">⏳ طلب اشتراكك عند ${esc(p.displayName)} قيد المراجعة. ستُفتح أوراقه المميزة بعد موافقته.</div>`;
+    subBanner = `<div class="notice warn">طلب اشتراكك عند ${esc(p.displayName)} قيد المراجعة. ستُفتح أوراقه المميزة بعد موافقته.</div>`;
   } else if (sub && sub.status === 'rejected') {
     subLabel = 'أعد المحاولة';
     subBanner = `<div class="notice err">لم يُقبل طلب اشتراكك الأخير. جرّب مرة أخرى أو تواصل مع المتوقع.</div>`;
@@ -452,22 +480,22 @@ async function pageTipster(app, id) {
   </section>
 
   ${isT ? `<section class="panel profile-plan">
-    <div><b>💳 الاشتراك عند ${esc(p.displayName)}</b><span class="muted small">${Number(p.price) === 0 ? 'مجاني عبر كود البرومو' : money(p.price, p.currency) + ' لمدة ' + esc(p.durationDays) + ' يوم'} · يفتح أوراقه المميزة فقط</span></div>
+    <div><b>الاشتراك عند ${esc(p.displayName)}</b><span class="muted small">${Number(p.price) === 0 ? 'مجاني عبر كود البرومو' : money(p.price, p.currency) + ' لمدة ' + esc(p.durationDays) + ' يوم'} · يفتح أوراقه المميزة فقط</span></div>
     ${!isSelf ? `<a class="btn btn-sm btn-gold" href="#/subscribe/${esc(p.id)}">${subLabel}</a>` : '<a class="btn btn-sm btn-ghost" href="#/dashboard?tab=settings">إعدادات الاشتراك</a>'}
   </section>` : ''}
 
   <h2 class="section-title">${isSelf ? 'أوراقي' : 'أوراق ' + esc(p.displayName)} ${premiumLocked && data.slips.some((s) => s.visibility === 'premium') ? '<small class="muted">(المميزة تُفتح بالاشتراك)</small>' : ''}</h2>
   ${data.slips.length
     ? `<div class="slip-grid">${data.slips.map(slipCard).join('')}</div>`
-    : `<div class="empty panel"><div class="empty-icon">🗒️</div><h3>${isSelf ? 'لم تنشر أوراقاً بعد' : 'لا توجد أوراق بعد'}</h3>${isSelf && isT ? '<a class="btn btn-primary" href="#/create">+ أنشئ أول ورقة</a>' : ''}</div>`}`;
+    : `<div class="empty panel"><div class="empty-icon">${icon('doc', 'icon-xl')}</div><h3>${isSelf ? 'لم تنشر أوراقاً بعد' : 'لا توجد أوراق بعد'}</h3>${isSelf && isT ? '<a class="btn btn-primary" href="#/create">+ أنشئ أول ورقة</a>' : ''}</div>`}`;
   bindBecome(app);
 }
 
 /* ---------- subscribe page ---------- */
 const SUB_STATUS = {
-  active: ['ok', '✓ اشتراكك فعّال'],
-  pending: ['warn', '⏳ طلبك قيد المراجعة عند المتوقع'],
-  rejected: ['err', '✕ لم يُقبل طلبك الأخير'],
+  active: ['ok', 'اشتراكك فعّال'],
+  pending: ['warn', 'طلبك قيد المراجعة عند المتوقع'],
+  rejected: ['err', 'لم يُقبل طلبك الأخير'],
   expired: ['muted', 'انتهى اشتراكك'],
   cancelled: ['muted', 'أُلغي اشتراكك'],
 };
@@ -490,7 +518,7 @@ async function pageSubscribe(app, id) {
   }
   const methods = p.methods || [];
   app.innerHTML = `
-  <a class="back-link" href="#/tipster/${esc(p.id)}">← ملف ${esc(p.displayName)}</a>
+  <a class="back-link" href="#/tipster/${esc(p.id)}">${icon('arrow')} ملف ${esc(p.displayName)}</a>
   <section class="panel sub-head">
     <a class="author-mini" href="#/tipster/${esc(p.id)}">${avatarHtml(p, 'lg')}<span><b>${esc(p.displayName)}</b><small>@${esc(p.username)} · ${p.stats.winRate != null ? esc(p.stats.winRate) + '% نجاح' : 'متوقع'} · ${esc(p.stats.followers)} متابع</small></span></a>
     <h1>اشترك عند ${esc(p.displayName)}</h1>
@@ -498,11 +526,11 @@ async function pageSubscribe(app, id) {
   </section>
   <div class="sub-grid">
     <section class="panel sub-price">
-      <h2>💳 سعر الاشتراك</h2>
+      <h2>سعر الاشتراك</h2>
       <div class="price-big">${Number(p.price) === 0 ? 'مجاني' : money(p.price, p.currency)}</div>
       <div class="muted">لمدة ${esc(p.durationDays)} يوم</div>
       ${statusHtml}
-      ${active ? `<div class="notice ok">✓ يمكنك فتح كل أوراق ${esc(p.displayName)} المميزة الآن.</div><a class="btn btn-primary btn-block" href="#/tipster/${esc(p.id)}">شاهد أوراقه</a>` : ''}
+      ${active ? `<div class="notice ok">يمكنك فتح كل أوراق ${esc(p.displayName)} المميزة الآن.</div><a class="btn btn-primary btn-block" href="#/tipster/${esc(p.id)}">شاهد أوراقه</a>` : ''}
       ${isSelf ? '<div class="notice warn">هذا حسابك. عدّل السعر ووسائل الدفع من لوحة التحكم.</div><a class="btn btn-primary btn-block" href="#/dashboard?tab=settings">إعدادات الاشتراك</a>' : ''}
     </section>
     ${isSelf ? '' : !state.me ? `<section class="panel sub-login">
@@ -542,7 +570,7 @@ async function pageSubscribe(app, id) {
     btn.disabled = true;
     try {
       const d = await api(`/tipsters/${p.id}/subscribe/promo`, { method: 'POST', body: { code: qs('#promo-code').value.trim() } });
-      toast(`تم تفعيل الاشتراك حتى ${fdate(d.subscription.endAt)} 🎉`);
+      toast(`تم تفعيل الاشتراك حتى ${fdate(d.subscription.endAt)}.`);
       route({ scroll: false });
     } catch (err) {
       toast(err.message, 'err');
@@ -591,7 +619,7 @@ async function pageSlip(app, id) {
   const isOwner = s.canManage;
   const isSelfAuthor = state.me && state.me.id === a.id;
   app.innerHTML = `
-  <a class="back-link" href="#/">← العودة</a>
+  <a class="back-link" href="#/">${icon('arrow')} العودة</a>
   <div class="slip-page">
     <section class="panel slip-main">
       <div class="slip-head">
@@ -606,20 +634,20 @@ async function pageSlip(app, id) {
       </div>
       ${s.canView ? `
         ${s.picks && s.picks.length ? `<ol class="pick-list">${s.picks.map((p, i) => pickRowHtml(p, i, isOwner)).join('')}</ol>` : ''}
-        ${s.note ? `<div class="analysis"><h3>📝 التحليل</h3><p>${esc(s.note).replace(/\n/g, '<br>')}</p></div>` : ''}
+        ${s.note ? `<div class="analysis"><h3>التحليل</h3><p>${esc(s.note).replace(/\n/g, '<br>')}</p></div>` : ''}
       ` : `
         <div class="lock-panel">
-          <div class="lock-icon">🔒</div>
+          <div class="lock-icon">${icon('lock', 'icon-xl')}</div>
           <h2>هذه الورقة مميزة</h2>
           <p>اشترك عند <b>${esc(a.displayName)}</b> لفتح هذه الورقة وكل أوراقه المميزة. الاشتراك يخص هذا المتوقع فقط.</p>
           <div class="lock-meta"><span>${esc(s.pickCount)} توقع</span><span>المعامل الكلي ${fmtOdds(s.totalOdds)}</span></div>
-          <a class="btn btn-gold" href="#/subscribe/${esc(a.id)}">🔓 اشترك لفتحها</a>
+          <a class="btn btn-gold" href="#/subscribe/${esc(a.id)}">${icon('lock')} اشترك لفتحها</a>
         </div>
       `}
       <div class="slip-actions">
-        <button class="btn btn-ghost like-btn ${s.liked ? 'liked' : ''}" data-like-id="${esc(s.id)}" data-liked="${s.liked ? '1' : '0'}" type="button">❤ <span class="like-count">${esc(s.likeCount)}</span></button>
-        ${s.canView ? '<button class="btn btn-ghost" id="btn-copy-slip" type="button">📋 نسخ التوقعات</button>' : ''}
-        ${isOwner ? `<a class="btn btn-ghost" href="#/edit/${esc(s.id)}">✏️ تعديل</a><button class="btn btn-danger" id="btn-del-slip" type="button">🗑 حذف</button>` : ''}
+        <button class="btn btn-ghost like-btn ${s.liked ? 'liked' : ''}" data-like-id="${esc(s.id)}" data-liked="${s.liked ? '1' : '0'}" type="button">${icon('heart')} <span class="like-count">${esc(s.likeCount)}</span></button>
+        ${s.canView ? `<button class="btn btn-ghost" id="btn-copy-slip" type="button">${icon('copy')} نسخ التوقعات</button>` : ''}
+        ${isOwner ? `<a class="btn btn-ghost" href="#/edit/${esc(s.id)}">${icon('edit')} تعديل</a><button class="btn btn-danger" id="btn-del-slip" type="button">${icon('trash')} حذف</button>` : ''}
       </div>
     </section>
     <aside class="slip-side">
@@ -627,7 +655,7 @@ async function pageSlip(app, id) {
         <a class="author-mini" href="#/tipster/${esc(a.id)}">${avatarHtml(a, 'lg')}<span><b>${esc(a.displayName)}</b><small>@${esc(a.username)}</small></span></a>
         <p class="muted small">${a.stats.winRate != null ? `نسبة نجاح ${esc(a.stats.winRate)}% · ${esc(a.stats.slips)} ورقة · ${esc(a.stats.followers)} متابع` : `متوقع · ${esc(a.stats.followers)} متابع`}</p>
         ${a.bio ? `<p class="bio small">${esc(a.bio)}</p>` : ''}
-        ${!isSelfAuthor && isTipsterRole(a.role) ? `<a class="btn btn-gold btn-block" href="#/subscribe/${esc(a.id)}">🔓 اشترك عند ${esc(a.displayName)}</a>` : ''}
+        ${!isSelfAuthor && isTipsterRole(a.role) ? `<a class="btn btn-gold btn-block" href="#/subscribe/${esc(a.id)}">${icon('lock')} اشترك عند ${esc(a.displayName)}</a>` : ''}
         <a class="btn btn-ghost btn-block" href="#/tipster/${esc(a.id)}">عرض الملف الشخصي</a>
       </div>
     </aside>
@@ -648,7 +676,7 @@ async function pageSlip(app, id) {
     const lines = (s.picks || []).map((p, i) => `${i + 1}) ${p.match} — ${p.selection}${p.market ? ` (${p.market})` : ''} @ ${fmtOdds(p.odds)}`);
     const txt = `${s.title}\n\n${lines.join('\n')}\n\nالمعامل الكلي: ${fmtOdds(s.totalOdds)}`;
     const done = await copyText(txt);
-    toast(done ? 'نُسخت التوقعات 📋' : 'تعذّر النسخ.', done ? 'ok' : 'err');
+    toast(done ? 'نُسخت التوقعات.' : 'تعذّر النسخ.', done ? 'ok' : 'err');
   });
   const delBtn = qs('#btn-del-slip', app);
   if (delBtn) delBtn.addEventListener('click', async () => {
@@ -688,7 +716,7 @@ async function pageCreate(app, editId) {
   const vis = slip ? slip.visibility : 'free';
   const isPublishedEdit = editId && slip.status === 'published';
   app.innerHTML = `
-  <a class="back-link" href="${editId ? '#/slip/' + esc(editId) : '#/dashboard'}">← رجوع</a>
+  <a class="back-link" href="${editId ? '#/slip/' + esc(editId) : '#/dashboard'}">${icon('arrow')} رجوع</a>
   <div class="create-layout">
     <section class="panel create-form">
       <h1>${editId ? 'تعديل الورقة' : 'إنشاء ورقة جديدة'}</h1>
@@ -698,8 +726,8 @@ async function pageCreate(app, editId) {
         <div class="field">
           <span class="field-label">نوع الورقة</span>
           <div class="seg">
-            <label class="seg-opt"><input type="radio" name="vis" value="free" ${vis === 'free' ? 'checked' : ''}><span>🌍 مجانية</span></label>
-            <label class="seg-opt"><input type="radio" name="vis" value="premium" ${vis === 'premium' ? 'checked' : ''}><span>🔒 مميزة</span></label>
+            <label class="seg-opt"><input type="radio" name="vis" value="free" ${vis === 'free' ? 'checked' : ''}><span>${icon('globe')} مجانية</span></label>
+            <label class="seg-opt"><input type="radio" name="vis" value="premium" ${vis === 'premium' ? 'checked' : ''}><span>${icon('lock')} مميزة</span></label>
           </div>
           <p class="hint" id="vis-hint"></p>
         </div>
@@ -720,13 +748,13 @@ async function pageCreate(app, editId) {
         </div>
         <label>التحليل / الملاحظات<textarea id="f-note" rows="4" maxlength="2000" placeholder="اشرح سبب اختياراتك بإيجاز (اختياري)">${esc(slip ? slip.note : '')}</textarea></label>
         <div class="form-actions">
-          <button type="button" class="btn btn-primary" id="btn-publish">${isPublishedEdit ? '💾 حفظ التعديلات' : '🚀 نشر الورقة'}</button>
-          ${isPublishedEdit ? '' : `<button type="button" class="btn btn-ghost" id="btn-draft">${editId ? '💾 حفظ كمسودة' : 'حفظ كمسودة (خاص)'}</button>`}
+          <button type="button" class="btn btn-primary" id="btn-publish">${isPublishedEdit ? `${icon('save')} حفظ التعديلات` : `${icon('send')} نشر الورقة`}</button>
+          ${isPublishedEdit ? '' : `<button type="button" class="btn btn-ghost" id="btn-draft">${icon('save')} ${editId ? 'حفظ كمسودة' : 'حفظ كمسودة (خاص)'}</button>`}
           <button type="button" class="btn btn-ghost" id="btn-reset-picks">مسح التوقعات</button>
         </div>
       </form>
       <div class="tools">
-        <h3>🧮 أدوات مساعدة</h3>
+        <h3>${icon('calc')} أدوات مساعدة</h3>
         <div class="calc-grid">
           <div><b id="calc-count">0</b><span>توقع</span></div>
           <div><b id="calc-odds">—</b><span>المعامل الكلي</span></div>
@@ -762,7 +790,7 @@ async function pageCreate(app, editId) {
   }
   function pickRowForm(p, idx) {
     return `<div class="pick-row" data-id="${esc(p.id || '')}" data-result="${esc(p.result || 'pending')}">
-      <div class="pk-head"><span class="pk-num">التوقع ${idx + 1}</span>${p.result && p.result !== 'pending' ? resBadge(p.result) : ''}<button type="button" class="pk-remove" title="حذف التوقع">✕</button></div>
+      <div class="pk-head"><span class="pk-num">التوقع ${idx + 1}</span>${p.result && p.result !== 'pending' ? resBadge(p.result) : ''}<button type="button" class="pk-remove" title="حذف التوقع">${icon('x')}</button></div>
       <div class="pk-grid">
         <label>المباراة / الحدث<input class="pk-match" required maxlength="120" placeholder="ريال مدريد × برشلونة" value="${esc(p.match || '')}"></label>
         <label>السوق<input class="pk-market" list="markets" maxlength="60" placeholder="نتيجة المباراة (1X2)" value="${esc(p.market || '')}"></label>
@@ -782,8 +810,8 @@ async function pageCreate(app, editId) {
     const visEl = qs('input[name="vis"]:checked');
     const v = visEl ? visEl.value : 'free';
     qs('#vis-hint').textContent = v === 'premium'
-      ? '🔒 الورقة المميزة تظهر فقط للمشتركين عندك (أو لمن يستعمل كود برومو من أكوادك).'
-      : '🌍 الورقة المجانية يراها الجميع.';
+      ? 'الورقة المميزة تظهر فقط للمشتركين عندك (أو لمن يستعمل كود برومو من أكوادك).'
+      : 'الورقة المجانية يراها الجميع.';
     const title = qs('#f-title').value.trim() || 'عنوان الورقة';
     const note = qs('#f-note').value.trim();
     const filled = rows.filter((r) => r.match || r.selection);
@@ -848,7 +876,7 @@ async function pageCreate(app, editId) {
       const d = editId
         ? await api('/slips/' + encodeURIComponent(editId), { method: 'PUT', body: payload })
         : await api('/slips', { method: 'POST', body: payload });
-      toast(status === 'draft' ? 'تم حفظ الورقة كمسودة.' : 'تم نشر الورقة 🎉');
+      toast(status === 'draft' ? 'تم حفظ الورقة كمسودة.' : 'تم نشر الورقة.');
       const target = '#/slip/' + d.slip.id;
       if (location.hash === target) route(); else location.hash = target;
     } catch (e) {
@@ -902,13 +930,13 @@ async function pageDashboard(app, query) {
         <div class="row-main">
           <div class="row-badges">${visBadge(s.visibility)}${s.status === 'draft' ? '<span class="badge draft">مسودة</span>' : ''}</div>
           <a class="row-title" href="#/slip/${esc(s.id)}">${esc(s.title)}</a>
-          <div class="row-sub">${esc(fdate(s.createdAt))} · ${esc(s.pickCount)} توقع · المعامل ${fmtOdds(s.totalOdds)} · ❤ ${esc(s.likeCount)}</div>
+          <div class="row-sub">${esc(fdate(s.createdAt))} · ${esc(s.pickCount)} توقع · المعامل ${fmtOdds(s.totalOdds)} · ${icon('heart')} ${esc(s.likeCount)}</div>
         </div>
         <div class="row-actions">
           <a class="btn btn-sm btn-ghost" href="#/edit/${esc(s.id)}">تعديل</a>
           <button class="btn btn-sm btn-danger" data-del-slip="${esc(s.id)}" type="button">حذف</button>
         </div>
-      </div>`).join('') : '<div class="empty"><div class="empty-icon">🗒️</div><h3>لم تنشر أوراقاً بعد</h3><p>ابدأ بإنشاء أول ورقة.</p><a class="btn btn-primary" href="#/create">+ ورقة جديدة</a></div>'}
+      </div>`).join('') : `<div class="empty"><div class="empty-icon">${icon('doc', 'icon-xl')}</div><h3>لم تنشر أوراقاً بعد</h3><p>ابدأ بإنشاء أول ورقة.</p><a class="btn btn-primary" href="#/create">+ ورقة جديدة</a></div>`}
     </div>`;
     qsa('[data-del-slip]', box).forEach((b) => b.addEventListener('click', async () => {
       if (!confirm('حذف هذه الورقة نهائياً؟')) return;
@@ -926,7 +954,7 @@ async function pageDashboard(app, query) {
 
   if (tab === 'requests') {
     if (!d.requests.length) {
-      box.innerHTML = '<div class="panel empty"><div class="empty-icon">📨</div><h3>لا توجد طلبات اشتراك جديدة</h3><p>عندما يرسل مستخدم طلب دفع يدوي سيظهر هنا لتراجعه وتقبله أو ترفضه.</p></div>';
+      box.innerHTML = `<div class="panel empty"><div class="empty-icon">${icon('inbox', 'icon-xl')}</div><h3>لا توجد طلبات اشتراك جديدة</h3><p>عندما يرسل مستخدم طلب دفع يدوي سيظهر هنا لتراجعه وتقبله أو ترفضه.</p></div>`;
     } else {
       box.innerHTML = `<div class="panel dash-panel">
         <h2>من يريد الاشتراك عندك (${d.requests.length})</h2>
@@ -942,8 +970,8 @@ async function pageDashboard(app, query) {
           </div>
           <div class="req-actions">
             <label class="days-field">مدة الاشتراك (أيام)<input type="number" class="req-days" min="1" max="3650" value="${esc(r.days || p.durationDays || 30)}"></label>
-            <button class="btn btn-primary btn-sm" data-req-action="approve" data-req-id="${esc(r.id)}" type="button">✓ قبول</button>
-            <button class="btn btn-danger btn-sm" data-req-action="reject" data-req-id="${esc(r.id)}" type="button">✕ رفض</button>
+            <button class="btn btn-primary btn-sm" data-req-action="approve" data-req-id="${esc(r.id)}" type="button">${icon('check')} قبول</button>
+            <button class="btn btn-danger btn-sm" data-req-action="reject" data-req-id="${esc(r.id)}" type="button">${icon('x')} رفض</button>
           </div>
         </div>`).join('')}
       </div>`;
@@ -971,7 +999,7 @@ async function pageDashboard(app, query) {
         <div class="row-main">
           <div class="row-badges"><span class="res ${r.active ? 'res-won' : r.status === 'rejected' ? 'res-lost' : 'res-void'}">${r.active ? 'نشط' : r.status === 'rejected' ? 'مرفوض' : r.status === 'expired' ? 'منتهٍ' : r.status}</span><span class="badge ${r.via === 'promo' ? 'free' : 'draft'}">${r.via === 'promo' ? 'كود برومو' : 'دفع يدوي'}</span></div>
           <div class="row-title plain">${esc(r.subscriberName)} <small class="muted">@${esc(r.subscriberUsername)}</small></div>
-          <div class="row-sub">${r.via === 'promo' ? `الكود: ${esc(r.promoCode || '—')}` : `${esc(r.methodName || '—')} · مرجع: ${esc(r.reference || '—')}`} · ${esc(r.startAt ? fdate(r.startAt) + ' ← ' + fdate(r.endAt) : fdatetime(r.createdAt))}${r.active ? ` · متبقٍ ${daysLeft(r.endAt)} يوم` : ''}</div>
+          <div class="row-sub">${r.via === 'promo' ? `الكود: ${esc(r.promoCode || '—')}` : `${esc(r.methodName || '—')} · مرجع: ${esc(r.reference || '—')}`} · ${esc(r.startAt ? fdate(r.startAt) + ' حتى ' + fdate(r.endAt) : fdatetime(r.createdAt))}${r.active ? ` · متبقٍ ${daysLeft(r.endAt)} يوم` : ''}</div>
         </div>
       </div>`).join('') : '<div class="empty"><h3>لا يوجد مشتركون بعد</h3><p>أنشئ كود برومو أو أضف وسيلة دفع ليبدأ المستخدمون الاشتراك عندك.</p></div>'}
     </div>`;
@@ -997,7 +1025,7 @@ async function pageDashboard(app, query) {
           <div class="row-sub">${esc(pr.days)} يوم · استُعمل ${esc(pr.usedCount)}${pr.maxUses ? ` / ${esc(pr.maxUses)}` : ' (بلا حد)'} · ${pr.active ? '<span class="res res-won">فعّال</span>' : '<span class="res res-lost">موقوف</span>'}</div>
         </div>
         <div class="row-actions">
-          <button class="btn btn-sm btn-ghost" data-copy-code="${esc(pr.code)}" type="button">📋 نسخ</button>
+          <button class="btn btn-sm btn-ghost" data-copy-code="${esc(pr.code)}" type="button">${icon('copy')} نسخ</button>
           <button class="btn btn-sm btn-ghost" data-toggle-promo="${esc(pr.id)}" data-active="${pr.active ? '1' : '0'}" type="button">${pr.active ? 'إيقاف' : 'تفعيل'}</button>
           <button class="btn btn-sm btn-danger" data-del-promo="${esc(pr.id)}" type="button">حذف</button>
         </div>
@@ -1019,7 +1047,7 @@ async function pageDashboard(app, query) {
     });
     qsa('[data-copy-code]', box).forEach((b) => b.addEventListener('click', async () => {
       const done = await copyText(b.dataset.copyCode);
-      toast(done ? 'نُسخ الكود 📋' : 'تعذّر النسخ.', done ? 'ok' : 'err');
+      toast(done ? 'نُسخ الكود.' : 'تعذّر النسخ.', done ? 'ok' : 'err');
     }));
     qsa('[data-toggle-promo]', box).forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
@@ -1069,7 +1097,7 @@ async function pageDashboard(app, query) {
         <p class="hint">أضف وسيلة الدفع التي تستقبل بها المال (مثل BaridiMob أو CCP أو تحويل بنكي). تظهر للمشتركين في صفحة الاشتراك، وتراجع الدفع يدوياً ثم تقبل الطلب.</p>
         <div id="methods-list" class="methods-edit"></div>
       </div>
-      <button class="btn btn-primary" type="submit">💾 حفظ الإعدادات</button>
+      <button class="btn btn-primary" type="submit">${icon('save')} حفظ الإعدادات</button>
     </form>`;
     const listEl = qs('#methods-list', box);
     function collectMethods() {
@@ -1083,7 +1111,7 @@ async function pageDashboard(app, query) {
       listEl.innerHTML = methods.length ? methods.map((m, i) => `<div class="method-edit-row" data-mi="${i}">
         <label>اسم الوسيلة<input class="m-name" maxlength="40" placeholder="BaridiMob" value="${esc(m.name)}"></label>
         <label>التفاصيل / رقم الحساب<input class="m-details" maxlength="300" placeholder="رقم الحساب أو رقم الهاتف..." value="${esc(m.details)}"></label>
-        <button type="button" class="btn btn-sm btn-danger m-del" title="حذف">✕</button>
+        <button type="button" class="btn btn-sm btn-danger m-del" title="حذف">${icon('x')}</button>
       </div>`).join('') : '<p class="muted small">لم تضف وسيلة دفع بعد.</p>';
       qsa('.m-del', listEl).forEach((b, i) => b.addEventListener('click', () => {
         methods = collectMethods().filter((m) => m.name || m.details);
@@ -1122,7 +1150,7 @@ async function pageDashboard(app, query) {
           },
         });
         state.me = res.user;
-        toast('تم حفظ الإعدادات ✓');
+        toast('تم حفظ الإعدادات.');
         route({ scroll: false });
       } catch (err) {
         toast(err.message, 'err');
@@ -1315,7 +1343,7 @@ function pageLogin(app, query) {
   const next = query.get('next') || '';
   const nextQ = next ? '?next=' + encodeURIComponent(next) : '';
   app.innerHTML = authShell(`
-    <div class="big-emoji">⚽</div>
+    <div class="big-emoji">${icon('user', 'icon-xl')}</div>
     <h1>تسجيل الدخول</h1>
     <p class="muted">ادخل لمتابعة المتوقعين وإدارة اشتراكاتك.</p>
     <form id="login-form" class="form">
@@ -1333,7 +1361,7 @@ function pageLogin(app, query) {
       state.token = d.token;
       state.me = d.user;
       localStorage.setItem('tp_token', d.token);
-      toast('مرحباً ' + d.user.displayName + ' 👋');
+      toast('مرحباً ' + d.user.displayName + '.');
       const target = next || '#/';
       if (location.hash === target) route(); else location.hash = target;
     } catch (err) {
@@ -1347,15 +1375,15 @@ function pageSignup(app, query) {
   const nextQ = next ? '?next=' + encodeURIComponent(next) : '';
   const role = query.get('role') === 'tipster' ? 'tipster' : 'user';
   app.innerHTML = authShell(`
-    <div class="big-emoji">🚀</div>
+    <div class="big-emoji">${icon('users', 'icon-xl')}</div>
     <h1>إنشاء حساب</h1>
     <p class="muted">اختر نوع حسابك: مستخدم عادي يشترك ويتابع، أو متوقع ينشر أوراقه ويستقبل اشتراكات.</p>
     <form id="signup-form" class="form">
       <div class="field">
         <span class="field-label">نوع الحساب</span>
         <div class="role-pick">
-          <label class="role-opt"><input type="radio" name="role" value="user" ${role === 'user' ? 'checked' : ''}><span><b>👤 مستخدم عادي</b><small>تابع المتوقعين واشترك عند من تثق به</small></span></label>
-          <label class="role-opt"><input type="radio" name="role" value="tipster" ${role === 'tipster' ? 'checked' : ''}><span><b>🎯 متوقع</b><small>انشر أوراقك المجانية والمميزة واكسب اشتراكات</small></span></label>
+          <label class="role-opt"><input type="radio" name="role" value="user" ${role === 'user' ? 'checked' : ''}><span><b>${icon('user')} مستخدم عادي</b><small>تابع المتوقعين واشترك عند من تثق به</small></span></label>
+          <label class="role-opt"><input type="radio" name="role" value="tipster" ${role === 'tipster' ? 'checked' : ''}><span><b>${icon('target')} متوقع</b><small>انشر أوراقك المجانية والمميزة واكسب اشتراكات</small></span></label>
         </div>
       </div>
       <label>اسم المستخدم (بالإنجليزية)<input id="su-user" autocomplete="username" required minlength="3" maxlength="24" placeholder="example_user"></label>
@@ -1377,7 +1405,7 @@ function pageSignup(app, query) {
       state.token = d.token;
       state.me = d.user;
       localStorage.setItem('tp_token', d.token);
-      toast('مرحباً ' + d.user.displayName + ' 🎉');
+      toast('مرحباً ' + d.user.displayName + '.');
       const target = next || (d.user.role === 'tipster' ? '#/dashboard' : '#/');
       if (location.hash === target) route(); else location.hash = target;
     } catch (err) {
