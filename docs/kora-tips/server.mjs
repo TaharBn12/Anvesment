@@ -964,10 +964,14 @@ function scheduleResultsRefresh() {
   setInterval(() => { runResultsRefresh('timer'); }, RESULTS_REFRESH_MS).unref?.();
 }
 
-/* ---------- HadafBet featured coupon: build a bet slip code from today's featured picks ---------- */
+/* ---------- HadafBet featured coupon: build bet slip codes from the featured picks ---------- */
 const HADAFBET_API = String(process.env.HADAFBET_API_URL || 'https://hadafbet-api.onrender.com').replace(/\/+$/, '');
 const HADAFBET_SITE = String(process.env.HADAFBET_SITE_URL || 'https://taharbn12.github.io/food_app/daily.html');
-const COUPON_TTL_MS = 2 * 60 * 1000;
+const COUPON_TTL_MS = 60 * 1000;   // normal cache
+const COUPON_MIN_MS = 15 * 1000;   // shortest gap between two HadafBet lookups (even with ?fresh=1)
+const COUPON_HISTORY_FILE = 'coupon-history.json';
+const COUPON_HISTORY_DAYS = 14;
+const COUPON_MAX_PICKS = 8;
 let couponCache = { at: 0, data: null };
 let couponRunning = null;
 const TIP_MAP = {
@@ -992,6 +996,10 @@ function nameScore(a, b) {
   const union = new Set([...A, ...B]).size;
   return common && common / union >= 0.5 ? 1 : 0;
 }
+function gradeCouponTip(code, hs, as) {
+  const r = hs > as ? 'H' : hs === as ? 'D' : 'A'; const tot = hs + as, btts = hs > 0 && as > 0;
+  return { H: r === 'H', D: r === 'D', A: r === 'A', '1X': r !== 'A', X2: r !== 'H', '12': r !== 'D', O25: tot > 2.5, U25: tot < 2.5, BTTS: btts, BTTSN: !btts }[code];
+}
 function couponPickFor(pick, match) {
   const map = TIP_MAP[pick.tip]; if (!map) return null;
   const [market, selection, needLine] = map;
@@ -1000,20 +1008,17 @@ function couponPickFor(pick, match) {
   const odds = group[selection]; if (!(odds > 1)) return null;
   return { matchId: match.id, market, selection, odds };
 }
-async function buildFeaturedCoupon() {
-  const base = { ok: false, code: '', count: 0, picks: [], url: HADAFBET_SITE };
-  let picks = [];
-  try { picks = JSON.parse(readFileSync(path.join(ROOT, 'data', 'coupon.json'), 'utf8')).picks || []; } catch {}
-  if (!Array.isArray(picks) || !picks.length) return { ...base, error: 'لا توجد توقعات مميزة اليوم.' };
-  let state;
-  try {
-    const r = await fetch(`${HADAFBET_API}/api/state`, { signal: AbortSignal.timeout(25000) });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    state = await r.json();
-  } catch { return { ...base, error: 'تعذّر الاتصال بموقع هدف بت.' }; }
-  const matches = (state.matches || []).filter((m) => m && m.open && m.sport === 'football' && m.markets);
+function couponStats(picks) {
+  const count = picks.length;
+  const avgConf = count ? picks.reduce((s, p) => s + Number(p.conf || 0), 0) / count : 0;
+  const totalOdds = picks.reduce((t, p) => t * Number(p.odds || 1), count ? 1 : 0);
+  return { count, avg_conf: Math.round(avgConf * 10) / 10,
+    total_odds: Math.round(totalOdds * 100) / 100, chance: count ? Math.round((1 / totalOdds) * 1000) / 10 : 0 };
+}
+function matchCouponPicks(picks, matches, nowSec) {
   const out = [];
   for (const p of picks) {
+    if (!(Number(p.ts) > nowSec)) continue; // drop picks whose match already started
     const hn = normTeam(p.home), an = normTeam(p.away);
     let best = null, bestScore = 0, bestDiff = Infinity;
     for (const m of matches) {
@@ -1028,26 +1033,97 @@ async function buildFeaturedCoupon() {
     const sel = couponPickFor(p, best); if (!sel) continue;
     out.push({
       code: `${best.id}.${sel.market}.${sel.selection}`, matchId: best.id, market: sel.market, selection: sel.selection, odds: sel.odds,
-      home: p.homeAr || p.home, away: p.awayAr || p.away, label: p.label || '',
+      home: p.homeAr || p.home, away: p.awayAr || p.away, label: p.label || '', tip: p.tip || '', conf: Number(p.conf) || 0, ts: Number(p.ts) || 0,
     });
-    if (out.length >= 8) break;
+    if (out.length >= COUPON_MAX_PICKS) break;
   }
-  if (!out.length) return { ...base, error: 'لم تتوفر توقعات اليوم في هدف بت.' };
-  return { ok: true, code: out.map((x) => x.code).join('~'), count: out.length,
-    picks: out.map(({ code, ...rest }) => rest), url: HADAFBET_SITE, updated_at: new Date().toISOString() };
+  return out;
 }
-function featuredCoupon() {
-  if (couponCache.data && Date.now() - couponCache.at < COUPON_TTL_MS) return Promise.resolve(couponCache.data);
+function couponPayload(out, extra = {}) {
+  const base = { ok: false, code: '', count: 0, picks: [], url: HADAFBET_SITE, ...extra };
+  if (!out.length) return base;
+  return { ...base, ok: true, code: out.map((x) => x.code).join('~'), count: out.length,
+    picks: out.map(({ code, ...rest }) => rest), stats: couponStats(out) };
+}
+function readCouponHistory() {
+  try { const j = readJson('data/' + COUPON_HISTORY_FILE, []); return Array.isArray(j) ? j : []; } catch { return []; }
+}
+function updateCouponHistory(today, rawPicks) {
+  if (!today || !Array.isArray(rawPicks) || !rawPicks.length) return;
+  const hist = readCouponHistory();
+  const picks = rawPicks.map((p) => ({ id: String(p.id), home: p.home, away: p.away, homeAr: p.homeAr || p.home, awayAr: p.awayAr || p.away,
+    label: p.label || '', tip: p.tip, conf: Number(p.conf) || 0, ts: Number(p.ts) || 0 }));
+  const sig = (list) => list.map((p) => `${p.id}.${p.tip}`).join('~');
+  const cur = hist.find((h) => h && h.date === today);
+  if (cur && sig(cur.picks || []) === sig(picks)) return;
+  const entry = { date: today, picks, updated_at: new Date().toISOString() };
+  const next = [entry, ...hist.filter((h) => h && h.date !== today)]
+    .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, COUPON_HISTORY_DAYS);
+  try {
+    writeFileSync(path.join(ROOT, 'data', COUPON_HISTORY_FILE), JSON.stringify(next, null, 1));
+    pushOneToSupabase(COUPON_HISTORY_FILE).catch(() => {});
+  } catch (e) { console.error('[coupon] history save failed:', e && e.message); }
+}
+function couponHistoryView(today) {
+  const results = readJson('data/results.json', {});
+  return readCouponHistory()
+    .filter((h) => h && h.date && h.date < today)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .map((h) => {
+      const picks = (h.picks || []).map((p) => {
+        const r = results[String(p.id)];
+        const outcome = r && r.h != null && r.a != null ? gradeCouponTip(p.tip, r.h, r.a) : null;
+        return { home: p.homeAr || p.home, away: p.awayAr || p.away, label: p.label || '', tip: p.tip, outcome };
+      });
+      const won = picks.filter((p) => p.outcome === true).length;
+      const lost = picks.filter((p) => p.outcome === false).length;
+      return { date: h.date, total: picks.length, won, lost, pending: picks.length - won - lost, picks };
+    });
+}
+async function buildFeaturedCoupon() {
+  const base = { ok: false, code: '', count: 0, picks: [], url: HADAFBET_SITE };
+  const file = readJson('data/coupon.json', {});
+  const dailyRaw = Array.isArray(file.picks) ? file.picks : [];
+  const weeklyRaw = Array.isArray(file.weekly) ? file.weekly : [];
+  if (!dailyRaw.length && !weeklyRaw.length) return { ...base, error: 'لا توجد توقعات مميزة اليوم.' };
+  let state;
+  try {
+    const r = await fetch(`${HADAFBET_API}/api/state`, { signal: AbortSignal.timeout(25000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    state = await r.json();
+  } catch { return { ...base, error: 'تعذّر الاتصال بموقع هدف بت.' }; }
+  const matches = (state.matches || []).filter((m) => m && m.open && m.sport === 'football' && m.markets);
+  const nowSec = Date.now() / 1000;
+  const today = file.today || riyadhDay(Date.now());
+  const daily = couponPayload(matchCouponPicks(dailyRaw, matches, nowSec), { tab: 'daily' });
+  const weekly = couponPayload(matchCouponPicks(weeklyRaw, matches, nowSec), { tab: 'weekly' });
+  updateCouponHistory(today, dailyRaw);
+  const history = couponHistoryView(today);
+  const updated_at = new Date().toISOString();
+  if (!daily.ok) daily.error = 'لم تتوفر توقعات اليوم في هدف بت.';
+  if (!weekly.ok) weekly.error = 'لم تتوفر توقعات الأسبوع في هدف بت.';
+  if (!daily.ok && !weekly.ok) return { ...base, daily, weekly, history, updated_at, error: daily.error };
+  const top = daily.ok ? daily : weekly;
+  return { ...top, ok: true, daily, weekly, history, updated_at };
+}
+function featuredCoupon(fresh) {
+  const age = Date.now() - couponCache.at;
+  const limit = fresh ? COUPON_MIN_MS : COUPON_TTL_MS;
+  if (couponCache.data && age < limit) return Promise.resolve(couponCache.data);
   if (!couponRunning) {
     couponRunning = buildFeaturedCoupon()
       .then((d) => { couponCache = { at: Date.now(), data: d }; return d; })
+      .catch((e) => {
+        console.error('coupon error:', e && e.message);
+        return couponCache.data || { ok: false, code: '', count: 0, picks: [], url: HADAFBET_SITE, error: 'تعذّر تحديث القسيمة.' };
+      })
       .finally(() => { couponRunning = null; });
   }
   return couponRunning;
 }
 
 /* ---------- persist fetched data in Supabase (survives Render restarts) ---------- */
-const PERSIST_FILES = ['fixtures.json', 'predictions.json', 'injuries.json', 'results.json', FETCH_STATE_FILE];
+const PERSIST_FILES = ['fixtures.json', 'predictions.json', 'injuries.json', 'results.json', FETCH_STATE_FILE, COUPON_HISTORY_FILE];
 
 async function pushOneToSupabase(name) {
   if (!SUPABASE_URL || !SUPABASE_KEY) return;
@@ -1141,7 +1217,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, configured: ks.length > 0, keys: ks.length, model: AI_MODEL, provider: host, quota: quotaFor(visitorKey(req)) });
     }
     if (u.pathname === '/api/coupon' && req.method === 'GET') {
-      return sendJson(res, 200, await featuredCoupon());
+      return sendJson(res, 200, await featuredCoupon(u.searchParams.get('fresh') === '1'));
     }
     if (u.pathname === '/api/health' && req.method === 'GET') {
       return sendJson(res, 200, { ok: true, supabase: !!(SUPABASE_URL && SUPABASE_KEY), ai: aiKeys().length > 0, football: FOOTBALL_KEYS.length > 0, fetch: fetchStatus(), time: new Date().toISOString() });
