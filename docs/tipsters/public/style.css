@@ -295,21 +295,31 @@ select { cursor: pointer; }
 .tipster-card-actions .btn { flex: 1; }
 
 /* ---------- profile ---------- */
-.profile-head { display: flex; flex-direction: column; gap: 24px; }
-.profile-top { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
-.profile-info { flex: 1; min-width: 200px; }
-.profile-info h1 { font-size: 28px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.profile-info .bio { color: var(--muted); margin-top: 8px; max-width: 70ch; }
-.profile-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.profile-card { max-width: 480px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+.profile-cover { position: relative; height: 224px; border-radius: var(--r-md); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.cover-mark { font-size: 96px; line-height: 1; color: #fff; }
+.cover-btn { position: absolute; top: 12px; inset-inline-end: 12px; width: 44px; height: 44px; border-radius: 50%; border: none; background: rgba(11, 16, 23, 0.4); color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background 0.15s; }
+.cover-btn:hover { background: rgba(11, 16, 23, 0.6); color: #fff; }
+.cover-btn.is-on { background: var(--accent); color: var(--accent-ink); }
+.profile-body { display: flex; flex-direction: column; gap: 8px; padding: 0 8px 8px; }
+.profile-name { font-size: 24px; font-weight: 700; line-height: 1.3; }
+.profile-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.profile-bio { color: var(--muted); font-size: 15px; margin-top: 4px; max-width: 60ch; }
+.profile-kpis { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 12px; }
+.kpi { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 8px; text-align: center; }
+.kpi + .kpi { border-inline-start: 1px solid var(--line); }
+.kpi b { font-size: 20px; font-weight: 700; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.kpi span { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.kpi .icon { width: 14px; height: 14px; vertical-align: 0; }
+.profile-substats { display: flex; justify-content: center; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); font-weight: 600; margin-top: 8px; }
+.profile-substats b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.profile-cta { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.profile-card .notice { margin-top: 8px; }
 .role-badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--subtle); color: var(--muted); }
 .role-tipster { color: #86e3a6; background: rgba(34, 197, 94, 0.14); }
 .role-admin { color: var(--warn); background: rgba(240, 178, 62, 0.14); }
 .role-user { color: var(--muted); background: var(--subtle); }
-.profile-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
-.profile-stats div { background: var(--subtle); border-radius: var(--r-md); padding: 12px; text-align: center; }
-.profile-stats b { display: block; font-size: 20px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
-.profile-stats span { color: var(--muted); font-size: 12px; }
-.profile-plan { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 16px; padding: 16px 24px; }
+.profile-plan { max-width: 480px; margin: 16px auto 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 16px 24px; }
 .profile-plan > div { display: flex; flex-direction: column; gap: 4px; }
 
 /* ---------- subscribe ---------- */
@@ -479,9 +489,7 @@ select { cursor: pointer; }
   .pk-grid { grid-template-columns: 1fr 1fr; }
   .two-col, .three-col, .role-pick { grid-template-columns: 1fr; }
   .method-edit-row { grid-template-columns: 1fr; }
-  .profile-top { flex-direction: column; }
-  .profile-actions { width: 100%; }
-  .profile-actions .btn { flex: 1; }
+  .profile-cover { height: 200px; }
   .slip-grid { grid-template-columns: 1fr; }
   .stats-row { grid-template-columns: 1fr 1fr; }
   .stat-card b { font-size: 24px; }
