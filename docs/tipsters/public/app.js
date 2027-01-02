@@ -48,6 +48,7 @@ const ICONS = {
   usercheck: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 11l2 2 4-4"/>',
   users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4.5a4 4 0 0 1 0 7M22 21a7 7 0 0 0-4-6.3"/>',
   send: '<path d="M21 3L3 10l7 3 3 7 8-17z"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
   save: '<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/>',
@@ -65,6 +66,9 @@ function resBadge(r) {
   return `<span class="res res-${esc(r)}">${esc(RES_LABELS[r] || r)}</span>`;
 }
 function avatarHtml(u, size = 'md') {
+  if (u && u.avatarImage) {
+    return `<span class="avatar avatar-${size}"><img src="${esc(u.avatarImage)}" alt=""></span>`;
+  }
   const color = /^#[0-9a-fA-F]{6}$/.test(String(u && u.avatarColor)) ? u.avatarColor : '#22c55e';
   const emoji = (u && u.avatarEmoji) || (u && u.displayName ? String(u.displayName).trim().charAt(0) : '?');
   return `<span class="avatar avatar-${size}" style="background:${esc(color)}">${esc(emoji)}</span>`;
@@ -102,6 +106,43 @@ async function copyText(txt) {
       return false;
     }
   }
+}
+
+/* ---------- avatar photo (client-side resize) ---------- */
+const AVATAR_MAX = 200000;
+function readAvatarFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return reject(new Error('اختر صورة PNG أو JPG أو WebP.'));
+    if (file.size > 8 * 1024 * 1024) return reject(new Error('حجم الصورة كبير. الحد 8 ميغابايت.'));
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const size = 512;
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const g = c.getContext('2d');
+        const scale = Math.max(size / img.width, size / img.height);
+        const w = Math.round(img.width * scale);
+        const h = Math.round(img.height * scale);
+        g.drawImage(img, Math.round((size - w) / 2), Math.round((size - h) / 2), w, h);
+        let out = c.toDataURL('image/jpeg', 0.82);
+        if (out.length > AVATAR_MAX) out = c.toDataURL('image/jpeg', 0.65);
+        URL.revokeObjectURL(url);
+        if (out.length > AVATAR_MAX) return reject(new Error('تعذّر تصغير الصورة. جرّب صورة أخرى.'));
+        resolve(out);
+      } catch {
+        URL.revokeObjectURL(url);
+        reject(new Error('تعذّر قراءة الصورة.'));
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('تعذّر قراءة الصورة.'));
+    };
+    img.src = url;
+  });
 }
 
 /* ---------- API ---------- */
@@ -470,7 +511,7 @@ async function pageTipster(app, id) {
   app.innerHTML = `
   <section class="panel profile-card">
     <div class="profile-cover" style="background:${esc(coverColor)}">
-      <span class="cover-mark" aria-hidden="true">${esc(coverMark)}</span>
+      ${p.avatarImage ? `<img class="cover-img" src="${esc(p.avatarImage)}" alt="${esc(p.displayName)}">` : `<span class="cover-mark" aria-hidden="true">${esc(coverMark)}</span>`}
       ${!isSelf && isT ? `<button class="cover-btn ${data.isFollowing ? 'is-on' : ''}" data-follow-id="${esc(p.id)}" data-following="${data.isFollowing ? '1' : '0'}" data-icon-follow="1" type="button" title="${followTitle}" aria-label="${followTitle}">${icon(data.isFollowing ? 'usercheck' : 'userplus')}</button>` : ''}
     </div>
     <div class="profile-body">
@@ -1096,8 +1137,20 @@ async function pageDashboard(app, query) {
 
   if (tab === 'settings') {
     let methods = (p.methods || []).map((m) => ({ id: m.id, name: m.name, details: m.details || '' }));
+    let avatarImage = p.avatarImage || '';
     box.innerHTML = `<form id="settings-form" class="panel form">
       <h2>الملف الشخصي</h2>
+      <div class="field">
+        <span class="field-label">الصورة الشخصية</span>
+        <div class="avatar-edit">
+          <div class="avatar-edit-preview" id="av-preview"></div>
+          <div class="avatar-edit-actions">
+            <label class="btn btn-sm btn-ghost avatar-upload">${icon('upload')} رفع صورة<input id="st-photo" type="file" accept="image/png,image/jpeg,image/webp" hidden></label>
+            <button type="button" class="btn btn-sm btn-danger" id="btn-remove-photo" hidden>${icon('trash')} إزالة الصورة</button>
+            <p class="hint">تظهر في غلاف البروفايل وصورتك في الموقع. بدون صورة يظهر اللون والرمز.</p>
+          </div>
+        </div>
+      </div>
       <div class="two-col">
         <label>الاسم الظاهر<input id="st-name" maxlength="40" required value="${esc(p.displayName)}"></label>
         <label>الرمز / الإيموجي<input id="st-emoji" maxlength="4" value="${esc(p.avatarEmoji || '⚽')}"></label>
@@ -1145,6 +1198,35 @@ async function pageDashboard(app, query) {
       methods.push({ name: '', details: '' });
       renderMethods();
     });
+    function renderAvatarPreview() {
+      const prev = qs('#av-preview', box);
+      if (avatarImage) {
+        prev.innerHTML = `<img src="${esc(avatarImage)}" alt="معاينة الصورة">`;
+      } else {
+        const c = qs('#st-color', box).value;
+        const em = qs('#st-emoji', box).value.trim() || '⚽';
+        prev.innerHTML = `<span style="background:${esc(/^#[0-9a-fA-F]{6}$/.test(c) ? c : '#22c55e')}">${esc(em)}</span>`;
+      }
+      qs('#btn-remove-photo', box).hidden = !avatarImage;
+    }
+    renderAvatarPreview();
+    qs('#st-photo', box).addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        avatarImage = await readAvatarFile(file);
+        renderAvatarPreview();
+        toast('تمت إضافة الصورة. اضغط «حفظ الإعدادات» لتثبيتها.');
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+    qs('#btn-remove-photo', box).addEventListener('click', () => {
+      avatarImage = '';
+      renderAvatarPreview();
+    });
+    ['#st-color', '#st-emoji'].forEach((sel) => qs(sel, box).addEventListener('input', () => { if (!avatarImage) renderAvatarPreview(); }));
     qs('#settings-form', box).addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = qs('button[type="submit"]', e.target);
@@ -1162,6 +1244,7 @@ async function pageDashboard(app, query) {
             displayName: qs('#st-name', box).value.trim(),
             avatarEmoji: qs('#st-emoji', box).value.trim(),
             avatarColor: qs('#st-color', box).value,
+            avatarImage,
             bio: qs('#st-bio', box).value.trim(),
             price: Number(qs('#st-price', box).value),
             currency: qs('#st-currency', box).value.trim(),
