@@ -304,6 +304,7 @@ function userCard(u) {
     bio: u.bio || '',
     avatarColor: u.avatarColor || '#22c55e',
     avatarEmoji: u.avatarEmoji || '⚽',
+    avatarImage: u.avatarImage || '',
     role: u.role,
     createdAt: u.createdAt,
   };
@@ -615,6 +616,17 @@ on('PATCH', '/api/me', async (ctx) => {
   if (b.avatarEmoji !== undefined) {
     const em = clean(b.avatarEmoji, 8);
     if (em) u.avatarEmoji = em;
+  }
+  if (b.avatarImage !== undefined) {
+    const img = b.avatarImage == null ? '' : String(b.avatarImage);
+    if (img === '') {
+      delete u.avatarImage;
+    } else {
+      if (img.length > 200000 || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(img)) {
+        throw new HttpError(400, 'الصورة غير صالحة. اختر صورة PNG أو JPG أو WebP أصغر من 2 ميغابايت.', 'avatar');
+      }
+      u.avatarImage = img;
+    }
   }
   if (u.role === 'tipster' || u.role === 'admin') {
     if (b.price !== undefined) {
