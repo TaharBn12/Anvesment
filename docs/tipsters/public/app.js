@@ -44,6 +44,8 @@ const ICONS = {
   target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
   calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  userplus: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/>',
+  usercheck: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 11l2 2 4-4"/>',
   users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4.5a4 4 0 0 1 0 7M22 21a7 7 0 0 0-4-6.3"/>',
   send: '<path d="M21 3L3 10l7 3 3 7 8-17z"/>',
   save: '<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
@@ -294,8 +296,15 @@ document.addEventListener('click', async (e) => {
     try {
       const d = await api(`/tipsters/${f.dataset.followId}/follow`, { method: following ? 'DELETE' : 'POST', body: {} });
       f.dataset.following = d.following ? '1' : '0';
-      f.textContent = d.following ? 'متابَع ✓' : 'متابعة';
-      f.classList.toggle('btn-following', d.following);
+      if (f.dataset.iconFollow === '1') {
+        f.innerHTML = icon(d.following ? 'usercheck' : 'userplus');
+        f.title = d.following ? 'إلغاء المتابعة' : 'متابعة';
+        f.setAttribute('aria-label', f.title);
+        f.classList.toggle('is-on', d.following);
+      } else {
+        f.textContent = d.following ? 'متابَع ✓' : 'متابعة';
+        f.classList.toggle('btn-following', d.following);
+      }
       qsa(`[data-followers="${CSS.escape(f.dataset.followId)}"]`).forEach((c) => { c.textContent = d.followers; });
       toast(d.following ? 'تمت المتابعة.' : 'أُلغيت المتابعة.');
     } catch (err) {
@@ -443,7 +452,7 @@ async function pageTipster(app, id) {
   let subLabel = 'اشترك الآن';
   let subBanner = '';
   if (sub && sub.active) {
-    subLabel = 'اشتراكك فعّال ✓';
+    subLabel = 'اشتراكك فعّال';
     subBanner = `<div class="notice ok">اشتراكك عند ${esc(p.displayName)} فعّال حتى ${fdate(sub.endAt)} (متبقٍ ${daysLeft(sub.endAt)} يوم).</div>`;
   } else if (sub && sub.status === 'pending') {
     subLabel = 'طلبك قيد المراجعة';
@@ -453,30 +462,41 @@ async function pageTipster(app, id) {
     subBanner = `<div class="notice err">لم يُقبل طلب اشتراكك الأخير. جرّب مرة أخرى أو تواصل مع المتوقع.</div>`;
   }
   const premiumLocked = isT && !isSelf && !(sub && sub.active);
+  const coverColor = /^#[0-9a-fA-F]{6}$/.test(String(p.avatarColor || '')) ? p.avatarColor : '#22c55e';
+  const coverMark = p.avatarEmoji || (p.displayName ? String(p.displayName).trim().charAt(0) : '?');
+  const subActive = !!(sub && sub.active);
+  const ctaIcon = subActive ? 'check' : 'lock';
+  const followTitle = data.isFollowing ? 'إلغاء المتابعة' : 'متابعة';
   app.innerHTML = `
-  <section class="panel profile-head">
-    <div class="profile-top">
-      ${avatarHtml(p, 'xl')}
-      <div class="profile-info">
-        <h1>${esc(p.displayName)} <span class="role-badge role-${esc(p.role)}">${esc(ROLE_LABELS[p.role] || p.role)}</span></h1>
+  <section class="panel profile-card">
+    <div class="profile-cover" style="background:${esc(coverColor)}">
+      <span class="cover-mark" aria-hidden="true">${esc(coverMark)}</span>
+      ${!isSelf && isT ? `<button class="cover-btn ${data.isFollowing ? 'is-on' : ''}" data-follow-id="${esc(p.id)}" data-following="${data.isFollowing ? '1' : '0'}" data-icon-follow="1" type="button" title="${followTitle}" aria-label="${followTitle}">${icon(data.isFollowing ? 'usercheck' : 'userplus')}</button>` : ''}
+    </div>
+    <div class="profile-body">
+      <h1 class="profile-name">${esc(p.displayName)}</h1>
+      <div class="profile-meta">
         <span class="handle">@${esc(p.username)}</span>
-        ${p.bio ? `<p class="bio">${esc(p.bio)}</p>` : ''}
+        <span class="role-badge role-${esc(p.role)}">${esc(ROLE_LABELS[p.role] || p.role)}</span>
       </div>
-      <div class="profile-actions">
-        ${isSelf && p.role === 'user' ? '<button class="btn btn-gold" id="btn-become" type="button">فعّل حساب متوقع</button>' : ''}
-        ${isSelf && isT ? '<a class="btn btn-primary" href="#/create">+ ورقة جديدة</a><a class="btn btn-ghost" href="#/dashboard">لوحة التحكم</a>' : ''}
-        ${!isSelf && isT ? `<button class="btn ${data.isFollowing ? 'btn-following' : 'btn-ghost'}" data-follow-id="${esc(p.id)}" data-following="${data.isFollowing ? '1' : '0'}">${data.isFollowing ? 'متابَع ✓' : 'متابعة'}</button>
-        <a class="btn btn-gold" href="#/subscribe/${esc(p.id)}">${subLabel}</a>` : ''}
+      ${p.bio ? `<p class="profile-bio">${esc(p.bio)}</p>` : ''}
+      <div class="profile-kpis">
+        <div class="kpi"><b data-followers="${esc(p.id)}">${esc(st.followers)}</b><span>${icon('users')} متابع</span></div>
+        <div class="kpi"><b>${st.winRate != null ? esc(st.winRate) + '%' : '—'}</b><span>${icon('target')} نسبة النجاح</span></div>
+        <div class="kpi"><b>${esc(st.slips)}</b><span>${icon('doc')} ورقة</span></div>
+      </div>
+      ${isT ? `<div class="profile-substats">
+        <span><b>${esc(st.subscribers)}</b> مشترك</span>
+        <span><b>${esc(st.likes)}</b> إعجاب</span>
+        <span><b>${esc(st.won)}–${esc(st.lost)}</b> رابح–خاسر</span>
+      </div>` : `<div class="profile-substats"><span><b>${esc(st.likes)}</b> إعجاب</span></div>`}
+      ${subBanner}
+      <div class="profile-cta">
+        ${isSelf && p.role === 'user' ? '<button class="btn btn-primary btn-block" id="btn-become" type="button">تفعيل حساب المتوقع</button>' : ''}
+        ${isSelf && isT ? `<a class="btn btn-primary btn-block" href="#/create">${icon('plus')} ورقة جديدة</a><a class="btn btn-ghost btn-block" href="#/dashboard">لوحة التحكم</a>` : ''}
+        ${!isSelf && isT ? `<a class="btn btn-primary btn-block" href="#/subscribe/${esc(p.id)}">${icon(ctaIcon)} ${subLabel}</a>` : ''}
       </div>
     </div>
-    <div class="profile-stats">
-      <div><b data-followers="${esc(p.id)}">${esc(st.followers)}</b><span>متابع</span></div>
-      <div><b>${st.winRate != null ? esc(st.winRate) + '%' : '—'}</b><span>نسبة النجاح</span></div>
-      <div><b>${esc(st.slips)}</b><span>ورقة</span></div>
-      <div><b>${esc(st.likes)}</b><span>إعجاب</span></div>
-      ${isT ? `<div><b>${esc(st.subscribers)}</b><span>مشترك</span></div><div><b>${esc(st.won)}-${esc(st.lost)}</b><span>رابح-خاسر</span></div>` : ''}
-    </div>
-    ${subBanner}
   </section>
 
   ${isT ? `<section class="panel profile-plan">
